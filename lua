@@ -1,5 +1,4 @@
---// Crimson Hub
---// Welcome screen + sidebar tabs (Home / Farm / Player / Misc)
+--// Crimson Hub - Christmas Update (3-column UI)
 --// RightShift = hide/show  |  API: _G.CrimsonHub
  
 if _G.CrimsonHub and _G.CrimsonHub.Destroy then
@@ -17,7 +16,7 @@ local TeleportService = game:GetService("TeleportService")
 local Player = Players.LocalPlayer
  
 --------------------------------------------------------------------
--- CONFIG / STATE
+-- CONFIG / STATE / THEME
 --------------------------------------------------------------------
 local Config = {
 	Speed = 28,
@@ -37,18 +36,20 @@ local State = {
 }
  
 local Theme = {
-	Bg = Color3.fromRGB(18, 12, 15),
-	Panel = Color3.fromRGB(30, 20, 24),
-	PanelLight = Color3.fromRGB(44, 28, 34),
-	Accent = Color3.fromRGB(200, 25, 55),
-	AccentDark = Color3.fromRGB(130, 15, 35),
+	Bg = Color3.fromRGB(14, 10, 12),
+	Card = Color3.fromRGB(24, 16, 19),
+	CardLight = Color3.fromRGB(40, 26, 31),
+	Accent = Color3.fromRGB(228, 34, 56),
+	TabOn = Color3.fromRGB(105, 14, 30),
+	Stroke = Color3.fromRGB(205, 35, 55),
+	Gold = Color3.fromRGB(240, 195, 85),
 	Text = Color3.fromRGB(255, 255, 255),
-	SubText = Color3.fromRGB(180, 160, 166),
-	Off = Color3.fromRGB(70, 55, 60),
+	SubText = Color3.fromRGB(178, 160, 166),
+	Off = Color3.fromRGB(78, 62, 68),
+	Candy = Color3.fromRGB(215, 30, 50),
 }
  
 local Connections = {}
-local Cleanups = {}
 local Destroyed = false
  
 local function Connect(signal, fn)
@@ -62,6 +63,36 @@ local function Corner(inst, r)
 	c.CornerRadius = UDim.new(0, r or 8)
 	c.Parent = inst
 	return c
+end
+ 
+local function Stroke(inst, color, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Theme.Stroke
+	s.Thickness = thickness or 1.5
+	s.Parent = inst
+	return s
+end
+ 
+local OrderCounter = 0
+local function N()
+	OrderCounter += 1
+	return OrderCounter
+end
+ 
+local function Label(parent, props)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Font = props.Font or Enum.Font.GothamMedium
+	l.TextSize = props.Size or 14
+	l.TextColor3 = props.Color or Theme.Text
+	l.TextXAlignment = props.AlignX or Enum.TextXAlignment.Left
+	l.TextYAlignment = props.AlignY or Enum.TextYAlignment.Center
+	l.TextWrapped = props.Wrap or false
+	l.Text = props.Text or ""
+	l.Size = props.Dim or UDim2.new(1, 0, 1, 0)
+	l.Position = props.Pos or UDim2.new()
+	if props.Parent then l.Parent = props.Parent end
+	return l
 end
  
 --------------------------------------------------------------------
@@ -84,23 +115,92 @@ Gui.ResetOnSpawn = false
 Gui.Parent = GetGuiParent()
  
 --------------------------------------------------------------------
--- NOTIFY (toast)
+-- SNOW
+--------------------------------------------------------------------
+local SnowSystems = {}
+ 
+local function CreateSnow(parent, count)
+	local Holder = Instance.new("Frame")
+	Holder.Name = "Snow"
+	Holder.BackgroundTransparency = 1
+	Holder.BorderSizePixel = 0
+	Holder.Size = UDim2.new(1, 0, 1, 0)
+	Holder.ClipsDescendants = true
+	Holder.ZIndex = 20
+	Holder.Parent = parent
+ 
+	local flakes = {}
+	for i = 1, count do
+		local f
+		local size = math.random(2, 5)
+		if i % 6 == 0 then
+			f = Instance.new("TextLabel")
+			f.BackgroundTransparency = 1
+			f.Text = "❄"
+			f.TextSize = math.random(12, 22)
+			f.TextColor3 = Color3.new(1, 1, 1)
+			f.TextTransparency = math.random(35, 65) / 100
+			f.Size = UDim2.new(0, 22, 0, 22)
+			size = 5
+		else
+			f = Instance.new("Frame")
+			f.Size = UDim2.new(0, size, 0, size)
+			f.BackgroundColor3 = Color3.new(1, 1, 1)
+			f.BackgroundTransparency = math.random(10, 45) / 100
+			f.BorderSizePixel = 0
+			Corner(f, size)
+		end
+		f.ZIndex = 20
+		f.Parent = Holder
+		flakes[i] = {
+			Frame = f,
+			X = math.random(),
+			Y = math.random(),
+			Speed = 0.06 + size * 0.025,
+			Phase = math.random() * 6.28,
+			Sway = 0.01 + math.random() * 0.02,
+		}
+	end
+ 
+	table.insert(SnowSystems, { Holder = Holder, Flakes = flakes })
+	return Holder
+end
+ 
+Connect(RunService.Heartbeat, function(dt)
+	local t = os.clock()
+	for i = #SnowSystems, 1, -1 do
+		local sys = SnowSystems[i]
+		if not sys.Holder.Parent then
+			table.remove(SnowSystems, i)
+		elseif sys.Holder.Visible then
+			for _, fl in ipairs(sys.Flakes) do
+				fl.Y += fl.Speed * dt
+				if fl.Y > 1.02 then
+					fl.Y = -0.04
+					fl.X = math.random()
+				end
+				fl.Frame.Position = UDim2.new(fl.X + math.sin(t + fl.Phase) * fl.Sway, 0, fl.Y, 0)
+			end
+		end
+	end
+end)
+ 
+--------------------------------------------------------------------
+-- TOAST
 --------------------------------------------------------------------
 local Toast = Instance.new("TextLabel")
 Toast.AnchorPoint = Vector2.new(0.5, 0)
 Toast.Position = UDim2.new(0.5, 0, 0, -50)
-Toast.Size = UDim2.new(0, 280, 0, 36)
-Toast.BackgroundColor3 = Theme.Panel
+Toast.Size = UDim2.new(0, 300, 0, 36)
+Toast.BackgroundColor3 = Theme.Card
 Toast.TextColor3 = Theme.Text
 Toast.Font = Enum.Font.GothamMedium
 Toast.TextSize = 14
 Toast.Text = ""
-Toast.ZIndex = 50
+Toast.ZIndex = 100
 Toast.Parent = Gui
 Corner(Toast, 8)
-local ToastStroke = Instance.new("UIStroke", Toast)
-ToastStroke.Color = Theme.Accent
-ToastStroke.Thickness = 1.5
+Stroke(Toast, Theme.Gold, 1.5)
  
 local ToastId = 0
 local function Notify(text)
@@ -120,92 +220,369 @@ end
 --------------------------------------------------------------------
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.new(0, 470, 0, 330)
-Main.Position = UDim2.new(0.5, -235, 0.5, -165)
+Main.AnchorPoint = Vector2.new(0.5, 0.5)
+Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+Main.Size = UDim2.new(0, 710, 0, 400)
 Main.BackgroundColor3 = Theme.Bg
 Main.BorderSizePixel = 0
 Main.Active = true
 Main.Visible = false
 Main.Parent = Gui
 Corner(Main, 12)
-local MainStroke = Instance.new("UIStroke", Main)
-MainStroke.Color = Theme.Accent
-MainStroke.Thickness = 1.5
  
-local TitleBar = Instance.new("Frame")
-TitleBar.Size = UDim2.new(1, 0, 0, 38)
-TitleBar.BackgroundColor3 = Theme.AccentDark
-TitleBar.BorderSizePixel = 0
-TitleBar.Parent = Main
-Corner(TitleBar, 12)
- 
-local TitleFix = Instance.new("Frame")
-TitleFix.Size = UDim2.new(1, 0, 0, 12)
-TitleFix.Position = UDim2.new(0, 0, 1, -12)
-TitleFix.BackgroundColor3 = Theme.AccentDark
-TitleFix.BorderSizePixel = 0
-TitleFix.Parent = TitleBar
- 
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Size = UDim2.new(1, -90, 1, 0)
-TitleLabel.Position = UDim2.new(0, 14, 0, 0)
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextSize = 17
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.TextColor3 = Theme.Text
-TitleLabel.Text = "CRIMSON HUB"
-TitleLabel.Parent = TitleBar
- 
-local function TitleButton(text, xOffset, color)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(0, 26, 0, 26)
-	b.Position = UDim2.new(1, xOffset, 0, 6)
-	b.BackgroundColor3 = color
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 14
-	b.TextColor3 = Theme.Text
-	b.Text = text
-	b.Parent = TitleBar
-	Corner(b, 6)
-	return b
+local Scale = Instance.new("UIScale", Main)
+local function UpdateScale()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	Scale.Scale = math.clamp(math.min(vp.X / 840, vp.Y / 520), 0.45, 1)
+end
+UpdateScale()
+if workspace.CurrentCamera then
+	Connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), UpdateScale)
 end
  
-local MinBtn = TitleButton("-", -62, Color3.fromRGB(60, 40, 46))
-local CloseBtn = TitleButton("X", -32, Color3.fromRGB(30, 20, 24))
+-- Candy cane border (pula-puting guhit)
+local Border = Instance.new("Frame")
+Border.Name = "CandyBorder"
+Border.BackgroundTransparency = 1
+Border.Size = UDim2.new(1, 0, 1, 0)
+Border.ClipsDescendants = true
+Border.ZIndex = 2
+Border.Parent = Main
+Corner(Border, 12)
  
-local Sidebar = Instance.new("Frame")
-Sidebar.Position = UDim2.new(0, 8, 0, 46)
-Sidebar.Size = UDim2.new(0, 108, 1, -54)
-Sidebar.BackgroundColor3 = Theme.Panel
-Sidebar.BorderSizePixel = 0
-Sidebar.Parent = Main
-Corner(Sidebar, 10)
-local SideLayout = Instance.new("UIListLayout", Sidebar)
-SideLayout.Padding = UDim.new(0, 6)
-local SidePad = Instance.new("UIPadding", Sidebar)
-SidePad.PaddingTop = UDim.new(0, 8)
-SidePad.PaddingLeft = UDim.new(0, 6)
-SidePad.PaddingRight = UDim.new(0, 6)
+do
+	local W, H, T, S = 710, 400, 5, 10
+	local function block(x, y, w, h, idx)
+		local b = Instance.new("Frame")
+		b.BorderSizePixel = 0
+		b.Position = UDim2.new(0, x, 0, y)
+		b.Size = UDim2.new(0, w, 0, h)
+		b.BackgroundColor3 = (idx % 2 == 0) and Theme.Candy or Color3.fromRGB(245, 245, 245)
+		b.ZIndex = 2
+		b.Parent = Border
+	end
+	for i = 0, math.ceil(W / S) do
+		block(i * S, 0, S, T, i)
+		block(i * S, H - T, S, T, i)
+	end
+	for i = 0, math.ceil(H / S) do
+		block(0, i * S, T, S, i)
+		block(W - T, i * S, T, S, i)
+	end
+end
  
-local Content = Instance.new("Frame")
-Content.Position = UDim2.new(0, 124, 0, 46)
-Content.Size = UDim2.new(1, -132, 1, -54)
-Content.BackgroundTransparency = 1
-Content.Parent = Main
+-- Snow sa loob ng hub
+local SnowHolder = CreateSnow(Main, 42)
  
--- Floating open button (kapag naka-minimize)
+-- Christmas lights sa taas
+local LightColors = {
+	Color3.fromRGB(255, 70, 70),
+	Color3.fromRGB(70, 225, 110),
+	Color3.fromRGB(255, 215, 90),
+	Color3.fromRGB(95, 175, 255),
+}
+local Lights = {}
+local LightRow = Instance.new("Frame")
+LightRow.BackgroundTransparency = 1
+LightRow.Size = UDim2.new(1, -30, 0, 10)
+LightRow.Position = UDim2.new(0, 15, 0, 1)
+LightRow.ZIndex = 12
+LightRow.Parent = Main
+for i = 1, 30 do
+	local d = Instance.new("Frame")
+	d.Size = UDim2.new(0, 7, 0, 7)
+	d.Position = UDim2.new((i - 1) / 29, -3, 0, (i % 2) * 3)
+	d.BackgroundColor3 = LightColors[(i - 1) % #LightColors + 1]
+	d.BorderSizePixel = 0
+	d.ZIndex = 12
+	d.Parent = LightRow
+	Corner(d, 4)
+	Lights[i] = d
+end
+ 
+task.spawn(function()
+	local phase = 0
+	while not Destroyed do
+		phase += 1
+		if LightRow.Visible then
+			for i, d in ipairs(Lights) do
+				local on = ((i + phase) % 2 == 0)
+				TweenService:Create(d, TweenInfo.new(0.3), { BackgroundTransparency = on and 0 or 0.65 }):Play()
+			end
+		end
+		task.wait(0.6)
+	end
+end)
+ 
+-- Banner: Christmas Update
+local Banner = Instance.new("Frame")
+Banner.Name = "Banner"
+Banner.AnchorPoint = Vector2.new(0.5, 0)
+Banner.Position = UDim2.new(0.5, 0, 0, -26)
+Banner.Size = UDim2.new(0, 300, 0, 60)
+Banner.BackgroundColor3 = Theme.Bg
+Banner.BorderSizePixel = 0
+Banner.ZIndex = 30
+Banner.Active = true
+Banner.Parent = Main
+Corner(Banner, 14)
+Stroke(Banner, Theme.Candy, 2)
+ 
+local BannerTitle = Label(Banner, {
+	Text = "Christmas Update",
+	Font = Enum.Font.Fondamento,
+	Size = 30,
+	Color = Color3.fromRGB(235, 40, 60),
+	AlignX = Enum.TextXAlignment.Center,
+	Dim = UDim2.new(1, 0, 0, 36),
+	Pos = UDim2.new(0, 0, 0, 4),
+})
+BannerTitle.ZIndex = 31
+BannerTitle.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+BannerTitle.TextStrokeTransparency = 0.25
+ 
+local BannerSub = Label(Banner, {
+	Text = "🎄 New Holiday Features! ❄",
+	Font = Enum.Font.GothamBold,
+	Size = 14,
+	AlignX = Enum.TextXAlignment.Center,
+	Dim = UDim2.new(1, 0, 0, 18),
+	Pos = UDim2.new(0, 0, 0, 38),
+})
+BannerSub.ZIndex = 31
+ 
+--------------------------------------------------------------------
+-- LAYOUT: Sidebar | Center | Right
+--------------------------------------------------------------------
+local function Panel(parent, pos, size)
+	local f = Instance.new("Frame")
+	f.Position = pos
+	f.Size = size
+	f.BackgroundColor3 = Theme.Card
+	f.BorderSizePixel = 0
+	f.ZIndex = 5
+	f.Parent = parent
+	Corner(f, 12)
+	Stroke(f, Theme.Stroke, 1.5)
+	return f
+end
+ 
+local Sidebar = Panel(Main, UDim2.new(0, 10, 0, 14), UDim2.new(0, 180, 0, 376))
+local CenterHeader = Panel(Main, UDim2.new(0, 200, 0, 38), UDim2.new(0, 270, 0, 40))
+local RightHeader = Panel(Main, UDim2.new(0, 480, 0, 38), UDim2.new(0, 220, 0, 40))
+ 
+local CenterContent = Instance.new("Frame")
+CenterContent.BackgroundTransparency = 1
+CenterContent.Position = UDim2.new(0, 200, 0, 86)
+CenterContent.Size = UDim2.new(0, 270, 0, 304)
+CenterContent.ZIndex = 5
+CenterContent.Parent = Main
+ 
+local RightContent = Instance.new("Frame")
+RightContent.BackgroundTransparency = 1
+RightContent.Position = UDim2.new(0, 480, 0, 86)
+RightContent.Size = UDim2.new(0, 220, 0, 304)
+RightContent.ZIndex = 5
+RightContent.Parent = Main
+ 
+-- Sidebar header
+local SideHeader = Instance.new("Frame")
+SideHeader.BackgroundTransparency = 1
+SideHeader.Size = UDim2.new(1, 0, 0, 58)
+SideHeader.Active = true
+SideHeader.ZIndex = 6
+SideHeader.Parent = Sidebar
+ 
+local Logo = Instance.new("TextLabel")
+Logo.Size = UDim2.new(0, 36, 0, 36)
+Logo.Position = UDim2.new(0, 12, 0, 12)
+Logo.BackgroundColor3 = Theme.Accent
+Logo.Font = Enum.Font.GothamBlack
+Logo.TextSize = 22
+Logo.TextColor3 = Theme.Text
+Logo.Text = "C"
+Logo.ZIndex = 6
+Logo.Parent = SideHeader
+Corner(Logo, 10)
+ 
+local HubName = Label(SideHeader, {
+	Text = "Crimson Hub",
+	Font = Enum.Font.GothamBold,
+	Size = 16,
+	Dim = UDim2.new(0, 100, 0, 20),
+	Pos = UDim2.new(0, 56, 0, 10),
+})
+HubName.ZIndex = 6
+local HubSub = Label(SideHeader, {
+	Text = "Christmas v2.0 🎁",
+	Font = Enum.Font.Gotham,
+	Size = 12,
+	Color = Theme.SubText,
+	Dim = UDim2.new(0, 110, 0, 16),
+	Pos = UDim2.new(0, 56, 0, 30),
+})
+HubSub.ZIndex = 6
+ 
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 22, 0, 22)
+MinBtn.Position = UDim2.new(1, -30, 0, 6)
+MinBtn.BackgroundColor3 = Theme.CardLight
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 14
+MinBtn.TextColor3 = Theme.Text
+MinBtn.Text = "-"
+MinBtn.ZIndex = 7
+MinBtn.Parent = SideHeader
+Corner(MinBtn, 6)
+ 
+-- Search
+local SearchBox = Instance.new("TextBox")
+SearchBox.Size = UDim2.new(1, -20, 0, 30)
+SearchBox.Position = UDim2.new(0, 10, 0, 62)
+SearchBox.BackgroundColor3 = Theme.CardLight
+SearchBox.Font = Enum.Font.Gotham
+SearchBox.TextSize = 14
+SearchBox.TextColor3 = Theme.Text
+SearchBox.PlaceholderText = "🔍  Search"
+SearchBox.PlaceholderColor3 = Theme.SubText
+SearchBox.Text = ""
+SearchBox.ClearTextOnFocus = false
+SearchBox.ZIndex = 6
+SearchBox.Parent = Sidebar
+Corner(SearchBox, 8)
+ 
+-- Tab list
+local TabList = Instance.new("ScrollingFrame")
+TabList.BackgroundTransparency = 1
+TabList.BorderSizePixel = 0
+TabList.Position = UDim2.new(0, 8, 0, 100)
+TabList.Size = UDim2.new(1, -16, 0, 220)
+TabList.ScrollBarThickness = 2
+TabList.ScrollBarImageColor3 = Theme.Accent
+TabList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+TabList.CanvasSize = UDim2.new()
+TabList.ZIndex = 6
+TabList.Parent = Sidebar
+local TabLayout = Instance.new("UIListLayout", TabList)
+TabLayout.Padding = UDim.new(0, 4)
+TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ 
+-- Bottom: Snow toggle
+local SnowBar = Instance.new("Frame")
+SnowBar.BackgroundColor3 = Theme.CardLight
+SnowBar.Position = UDim2.new(0, 10, 1, -46)
+SnowBar.Size = UDim2.new(1, -20, 0, 36)
+SnowBar.ZIndex = 6
+SnowBar.Parent = Sidebar
+Corner(SnowBar, 10)
+ 
+-- Center header
+local CenterIcon = Label(CenterHeader, {
+	Text = "⚙",
+	Size = 20,
+	Color = Theme.Accent,
+	Dim = UDim2.new(0, 30, 1, 0),
+	Pos = UDim2.new(0, 12, 0, 0),
+})
+CenterIcon.ZIndex = 6
+local CenterTitle = Label(CenterHeader, {
+	Text = "General",
+	Font = Enum.Font.GothamBold,
+	Size = 16,
+	Dim = UDim2.new(1, -90, 1, 0),
+	Pos = UDim2.new(0, 46, 0, 0),
+})
+CenterTitle.ZIndex = 6
+local CenterSnow = Label(CenterHeader, {
+	Text = "❄",
+	Size = 16,
+	Color = Color3.fromRGB(190, 220, 255),
+	AlignX = Enum.TextXAlignment.Right,
+	Dim = UDim2.new(0, 30, 1, 0),
+	Pos = UDim2.new(1, -40, 0, 0),
+})
+CenterSnow.ZIndex = 6
+ 
+-- Right header
+local KeyLabel = Label(RightHeader, {
+	Text = "⌨ RShift",
+	Font = Enum.Font.GothamBold,
+	Size = 13,
+	Dim = UDim2.new(0, 70, 1, 0),
+	Pos = UDim2.new(0, 12, 0, 0),
+})
+KeyLabel.ZIndex = 6
+ 
+local VerChip = Instance.new("TextLabel")
+VerChip.Size = UDim2.new(0, 52, 0, 24)
+VerChip.Position = UDim2.new(0, 94, 0.5, -12)
+VerChip.BackgroundColor3 = Theme.CardLight
+VerChip.Font = Enum.Font.GothamBold
+VerChip.TextSize = 13
+VerChip.TextColor3 = Theme.Text
+VerChip.Text = "v2.0"
+VerChip.ZIndex = 6
+VerChip.Parent = RightHeader
+Corner(VerChip, 8)
+ 
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 30, 0, 28)
+CloseBtn.Position = UDim2.new(1, -40, 0.5, -14)
+CloseBtn.BackgroundColor3 = Theme.TabOn
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 16
+CloseBtn.TextColor3 = Theme.Text
+CloseBtn.Text = "X"
+CloseBtn.ZIndex = 7
+CloseBtn.Parent = RightHeader
+Corner(CloseBtn, 8)
+Stroke(CloseBtn, Theme.Accent, 1.5)
+ 
+-- Decorations (emoji)
+local Decor = Instance.new("Frame")
+Decor.Name = "Decor"
+Decor.BackgroundTransparency = 1
+Decor.Size = UDim2.new(1, 0, 1, 0)
+Decor.ZIndex = 40
+Decor.Parent = Main
+ 
+local function Deco(text, size, pos, rot)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextSize = size
+	l.Size = UDim2.new(0, size + 10, 0, size + 10)
+	l.Position = pos
+	l.Rotation = rot or 0
+	l.ZIndex = 40
+	l.Parent = Decor
+	return l
+end
+ 
+Deco("🎅", 40, UDim2.new(0, -6, 0, -26), -18)
+Deco("🎄", 38, UDim2.new(0.5, -166, 0, -38), -8)
+Deco("🎅", 38, UDim2.new(0.5, 128, 0, -38), 14)
+Deco("⛄", 72, UDim2.new(1, -56, 0, -42))
+Deco("🎄", 74, UDim2.new(0, -52, 1, -80))
+Deco("🎁", 54, UDim2.new(0, -20, 1, -48))
+Deco("🎁", 56, UDim2.new(1, -44, 1, -50))
+ 
+--------------------------------------------------------------------
+-- OPEN BUTTON / VISIBILITY
+--------------------------------------------------------------------
 local OpenBtn = Instance.new("TextButton")
 OpenBtn.Size = UDim2.new(0, 46, 0, 46)
 OpenBtn.Position = UDim2.new(0, 14, 0.5, -23)
 OpenBtn.BackgroundColor3 = Theme.Accent
 OpenBtn.Font = Enum.Font.GothamBold
-OpenBtn.TextSize = 20
+OpenBtn.TextSize = 22
 OpenBtn.TextColor3 = Theme.Text
-OpenBtn.Text = "C"
+OpenBtn.Text = "🎄"
 OpenBtn.Visible = false
 OpenBtn.Parent = Gui
 Corner(OpenBtn, 23)
+Stroke(OpenBtn, Theme.Gold, 2)
  
 local HubReady = false
 local function SetHubVisible(v)
@@ -228,20 +605,25 @@ local function IsPointer(input)
 		or input.UserInputType == Enum.UserInputType.Touch
 end
  
-TitleBar.InputBegan:Connect(function(input)
-	if IsPointer(input) then
-		WindowDrag.Active = true
-		WindowDrag.Start = input.Position
-		WindowDrag.StartPos = Main.Position
-	end
-end)
+local function MakeDraggable(handle)
+	handle.InputBegan:Connect(function(input)
+		if IsPointer(input) then
+			WindowDrag.Active = true
+			WindowDrag.Start = input.Position
+			WindowDrag.StartPos = Main.Position
+		end
+	end)
+end
+MakeDraggable(SideHeader)
+MakeDraggable(Banner)
+MakeDraggable(CenterHeader)
  
 Connect(UserInputService.InputChanged, function(input)
 	local moving = input.UserInputType == Enum.UserInputType.MouseMovement
 		or input.UserInputType == Enum.UserInputType.Touch
 	if not moving then return end
 	if WindowDrag.Active then
-		local d = input.Position - WindowDrag.Start
+		local d = (input.Position - WindowDrag.Start) / math.max(Scale.Scale, 0.01)
 		Main.Position = UDim2.new(
 			WindowDrag.StartPos.X.Scale, WindowDrag.StartPos.X.Offset + d.X,
 			WindowDrag.StartPos.Y.Scale, WindowDrag.StartPos.Y.Offset + d.Y
@@ -268,12 +650,8 @@ end)
 --------------------------------------------------------------------
 -- UI COMPONENTS
 --------------------------------------------------------------------
-local Pages = {}
-local TabButtons = {}
- 
-local function CreatePage(name)
+local function CreatePage(parent)
 	local Page = Instance.new("ScrollingFrame")
-	Page.Name = name
 	Page.Size = UDim2.new(1, 0, 1, 0)
 	Page.BackgroundTransparency = 1
 	Page.BorderSizePixel = 0
@@ -282,112 +660,108 @@ local function CreatePage(name)
 	Page.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	Page.CanvasSize = UDim2.new()
 	Page.Visible = false
-	Page.Parent = Content
+	Page.ZIndex = 5
+	Page.Parent = parent
 	local L = Instance.new("UIListLayout", Page)
-	L.Padding = UDim.new(0, 6)
+	L.Padding = UDim.new(0, 8)
 	L.SortOrder = Enum.SortOrder.LayoutOrder
 	local P = Instance.new("UIPadding", Page)
-	P.PaddingRight = UDim.new(0, 8)
-	Pages[name] = Page
+	P.PaddingRight = UDim.new(0, 6)
+	P.PaddingBottom = UDim.new(0, 6)
 	return Page
 end
  
-local function SelectTab(name)
-	for n, page in pairs(Pages) do
-		page.Visible = (n == name)
-	end
-	for n, btn in pairs(TabButtons) do
-		btn.BackgroundColor3 = (n == name) and Theme.Accent or Theme.PanelLight
-	end
-end
+local function CreateCard(parent, title)
+	local Card = Instance.new("Frame")
+	Card.Size = UDim2.new(1, 0, 0, 0)
+	Card.AutomaticSize = Enum.AutomaticSize.Y
+	Card.BackgroundColor3 = Theme.Card
+	Card.BorderSizePixel = 0
+	Card.LayoutOrder = N()
+	Card.ZIndex = 5
+	Card.Parent = parent
+	Corner(Card, 12)
+	Stroke(Card, Theme.Stroke, 1.5)
  
-local function CreateTab(name)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 34)
-	b.BackgroundColor3 = Theme.PanelLight
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 14
-	b.TextColor3 = Theme.Text
-	b.Text = name
-	b.AutoButtonColor = true
-	b.Parent = Sidebar
-	Corner(b, 8)
-	b.MouseButton1Click:Connect(function() SelectTab(name) end)
-	TabButtons[name] = b
-	return b
-end
+	local Pad = Instance.new("UIPadding", Card)
+	Pad.PaddingTop = UDim.new(0, 10)
+	Pad.PaddingBottom = UDim.new(0, 10)
+	Pad.PaddingLeft = UDim.new(0, 12)
+	Pad.PaddingRight = UDim.new(0, 12)
  
-local function CreateHeader(parent, text)
-	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, 0, 0, 20)
-	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.GothamBold
-	l.TextSize = 13
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.TextColor3 = Theme.Accent
-	l.Text = string.upper(text)
-	l.Parent = parent
-	return l
+	local L = Instance.new("UIListLayout", Card)
+	L.Padding = UDim.new(0, 4)
+	L.SortOrder = Enum.SortOrder.LayoutOrder
+ 
+	if title then
+		local h = Label(Card, {
+			Text = title,
+			Font = Enum.Font.GothamBold,
+			Size = 15,
+			Dim = UDim2.new(1, 0, 0, 24),
+		})
+		h.LayoutOrder = N()
+		h.ZIndex = 6
+	end
+	return Card
 end
  
 local function CreateText(parent, text, height)
-	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, 0, 0, height or 20)
-	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.Gotham
-	l.TextSize = 14
-	l.TextWrapped = true
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.TextYAlignment = Enum.TextYAlignment.Top
-	l.TextColor3 = Theme.SubText
-	l.Text = text
-	l.Parent = parent
+	local l = Label(parent, {
+		Text = text,
+		Font = Enum.Font.Gotham,
+		Size = 13,
+		Color = Theme.SubText,
+		Wrap = true,
+		AlignY = Enum.TextYAlignment.Top,
+		Dim = UDim2.new(1, 0, 0, height or 20),
+	})
+	l.LayoutOrder = N()
+	l.ZIndex = 6
 	return l
 end
  
 local function CreateStat(parent, name)
 	local Row = Instance.new("Frame")
-	Row.Size = UDim2.new(1, 0, 0, 28)
-	Row.BackgroundColor3 = Theme.Panel
-	Row.BorderSizePixel = 0
+	Row.BackgroundTransparency = 1
+	Row.Size = UDim2.new(1, 0, 0, 26)
+	Row.LayoutOrder = N()
+	Row.ZIndex = 6
 	Row.Parent = parent
-	Corner(Row, 8)
  
-	local L = Instance.new("TextLabel")
-	L.BackgroundTransparency = 1
-	L.Size = UDim2.new(0.5, -10, 1, 0)
-	L.Position = UDim2.new(0, 10, 0, 0)
-	L.Font = Enum.Font.Gotham
-	L.TextSize = 14
-	L.TextXAlignment = Enum.TextXAlignment.Left
-	L.TextColor3 = Theme.SubText
-	L.Text = name
-	L.Parent = Row
- 
-	local V = Instance.new("TextLabel")
-	V.BackgroundTransparency = 1
-	V.Size = UDim2.new(0.5, -10, 1, 0)
-	V.Position = UDim2.new(0.5, 0, 0, 0)
-	V.Font = Enum.Font.GothamBold
-	V.TextSize = 15
-	V.TextXAlignment = Enum.TextXAlignment.Right
-	V.TextColor3 = Theme.Text
-	V.Text = "0"
-	V.Parent = Row
+	local L = Label(Row, {
+		Text = name,
+		Font = Enum.Font.Gotham,
+		Color = Theme.SubText,
+		Dim = UDim2.new(0.6, 0, 1, 0),
+	})
+	L.ZIndex = 6
+	local V = Label(Row, {
+		Text = "0",
+		Font = Enum.Font.GothamBold,
+		Size = 15,
+		AlignX = Enum.TextXAlignment.Right,
+		Dim = UDim2.new(0.4, 0, 1, 0),
+		Pos = UDim2.new(0.6, 0, 0, 0),
+	})
+	V.ZIndex = 6
 	return V
 end
  
 local function CreateButton(parent, text, callback)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 36)
-	b.BackgroundColor3 = Theme.PanelLight
+	b.Size = UDim2.new(1, 0, 0, 32)
+	b.BackgroundColor3 = Theme.CardLight
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 14
 	b.TextColor3 = Theme.Text
 	b.Text = text
 	b.AutoButtonColor = true
+	b.LayoutOrder = N()
+	b.ZIndex = 6
 	b.Parent = parent
 	Corner(b, 8)
+	Stroke(b, Theme.Stroke, 1)
 	b.MouseButton1Click:Connect(function()
 		local ok, err = pcall(callback)
 		if not ok then warn("[CrimsonHub] " .. tostring(err)) end
@@ -397,29 +771,26 @@ end
  
 local function CreateToggle(parent, text, default, callback)
 	local Row = Instance.new("TextButton")
-	Row.Size = UDim2.new(1, 0, 0, 38)
-	Row.BackgroundColor3 = Theme.Panel
+	Row.Size = UDim2.new(1, 0, 0, 34)
+	Row.BackgroundTransparency = 1
 	Row.Text = ""
 	Row.AutoButtonColor = false
+	Row.LayoutOrder = N()
+	Row.ZIndex = 6
 	Row.Parent = parent
-	Corner(Row, 8)
  
-	local Label = Instance.new("TextLabel")
-	Label.BackgroundTransparency = 1
-	Label.Size = UDim2.new(1, -70, 1, 0)
-	Label.Position = UDim2.new(0, 12, 0, 0)
-	Label.Font = Enum.Font.GothamMedium
-	Label.TextSize = 14
-	Label.TextXAlignment = Enum.TextXAlignment.Left
-	Label.TextColor3 = Theme.Text
-	Label.Text = text
-	Label.Parent = Row
+	local L = Label(Row, {
+		Text = text,
+		Dim = UDim2.new(1, -56, 1, 0),
+	})
+	L.ZIndex = 6
  
 	local Switch = Instance.new("Frame")
-	Switch.Size = UDim2.new(0, 42, 0, 22)
-	Switch.Position = UDim2.new(1, -54, 0.5, -11)
+	Switch.Size = UDim2.new(0, 44, 0, 22)
+	Switch.Position = UDim2.new(1, -44, 0.5, -11)
 	Switch.BackgroundColor3 = Theme.Off
 	Switch.BorderSizePixel = 0
+	Switch.ZIndex = 6
 	Switch.Parent = Row
 	Corner(Switch, 11)
  
@@ -428,10 +799,11 @@ local function CreateToggle(parent, text, default, callback)
 	Dot.Position = UDim2.new(0, 3, 0.5, -8)
 	Dot.BackgroundColor3 = Theme.Text
 	Dot.BorderSizePixel = 0
+	Dot.ZIndex = 7
 	Dot.Parent = Switch
 	Corner(Dot, 8)
  
-	local obj = { Value = false }
+	local obj = { Value = false, Row = Row }
 	function obj.Set(v, silent)
 		obj.Value = v and true or false
 		local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
@@ -453,27 +825,32 @@ end
  
 local function CreateSlider(parent, text, min, max, default, step, callback)
 	local Row = Instance.new("Frame")
-	Row.Size = UDim2.new(1, 0, 0, 52)
-	Row.BackgroundColor3 = Theme.Panel
-	Row.BorderSizePixel = 0
+	Row.Size = UDim2.new(1, 0, 0, 46)
+	Row.BackgroundTransparency = 1
+	Row.LayoutOrder = N()
+	Row.ZIndex = 6
 	Row.Parent = parent
-	Corner(Row, 8)
  
-	local Label = Instance.new("TextLabel")
-	Label.BackgroundTransparency = 1
-	Label.Size = UDim2.new(1, -24, 0, 22)
-	Label.Position = UDim2.new(0, 12, 0, 4)
-	Label.Font = Enum.Font.GothamMedium
-	Label.TextSize = 14
-	Label.TextXAlignment = Enum.TextXAlignment.Left
-	Label.TextColor3 = Theme.Text
-	Label.Parent = Row
+	local L = Label(Row, {
+		Text = text,
+		Dim = UDim2.new(0.7, 0, 0, 22),
+	})
+	L.ZIndex = 6
+	local V = Label(Row, {
+		Text = "",
+		Font = Enum.Font.GothamBold,
+		AlignX = Enum.TextXAlignment.Right,
+		Dim = UDim2.new(0.3, 0, 0, 22),
+		Pos = UDim2.new(0.7, 0, 0, 0),
+	})
+	V.ZIndex = 6
  
 	local Track = Instance.new("Frame")
-	Track.Size = UDim2.new(1, -24, 0, 8)
-	Track.Position = UDim2.new(0, 12, 0, 34)
+	Track.Size = UDim2.new(1, 0, 0, 8)
+	Track.Position = UDim2.new(0, 0, 0, 30)
 	Track.BackgroundColor3 = Theme.Off
 	Track.BorderSizePixel = 0
+	Track.ZIndex = 6
 	Track.Parent = Row
 	Corner(Track, 4)
  
@@ -481,6 +858,7 @@ local function CreateSlider(parent, text, min, max, default, step, callback)
 	Fill.Size = UDim2.new(0, 0, 1, 0)
 	Fill.BackgroundColor3 = Theme.Accent
 	Fill.BorderSizePixel = 0
+	Fill.ZIndex = 7
 	Fill.Parent = Track
 	Corner(Fill, 4)
  
@@ -490,6 +868,7 @@ local function CreateSlider(parent, text, min, max, default, step, callback)
 	Knob.Position = UDim2.new(0, 0, 0.5, 0)
 	Knob.BackgroundColor3 = Theme.Text
 	Knob.BorderSizePixel = 0
+	Knob.ZIndex = 8
 	Knob.Parent = Track
 	Corner(Knob, 8)
  
@@ -498,6 +877,7 @@ local function CreateSlider(parent, text, min, max, default, step, callback)
 	Hit.Text = ""
 	Hit.Size = UDim2.new(1, 0, 0, 30)
 	Hit.Position = UDim2.new(0, 0, 0.5, -15)
+	Hit.ZIndex = 9
 	Hit.Parent = Track
  
 	step = step or 1
@@ -516,7 +896,7 @@ local function CreateSlider(parent, text, min, max, default, step, callback)
 		local a = (v - min) / (max - min)
 		Fill.Size = UDim2.new(a, 0, 1, 0)
 		Knob.Position = UDim2.new(a, 0, 0.5, 0)
-		Label.Text = text .. ": " .. fmt(v)
+		V.Text = fmt(v)
 		if not silent and callback then
 			local ok, err = pcall(callback, v)
 			if not ok then warn("[CrimsonHub] " .. tostring(err)) end
@@ -538,6 +918,61 @@ local function CreateSlider(parent, text, min, max, default, step, callback)
 	obj.Set(default, true)
 	return obj
 end
+ 
+--------------------------------------------------------------------
+-- TABS
+--------------------------------------------------------------------
+local Tabs = {}
+local TabOrder = {}
+ 
+local function SelectTab(name)
+	for n, t in pairs(Tabs) do
+		local on = (n == name)
+		t.Center.Visible = on
+		t.Right.Visible = on
+		t.Button.BackgroundColor3 = on and Theme.TabOn or Theme.Card
+		t.Stroke.Transparency = on and 0 or 1
+		if on then
+			CenterTitle.Text = n
+			CenterIcon.Text = t.Icon
+		end
+	end
+end
+ 
+local function CreateTab(name, icon)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, 0, 0, 38)
+	b.BackgroundColor3 = Theme.Card
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 15
+	b.TextColor3 = Theme.Text
+	b.TextXAlignment = Enum.TextXAlignment.Left
+	b.Text = icon .. "   " .. name
+	b.AutoButtonColor = true
+	b.LayoutOrder = N()
+	b.ZIndex = 6
+	b.Parent = TabList
+	Corner(b, 10)
+	local pad = Instance.new("UIPadding", b)
+	pad.PaddingLeft = UDim.new(0, 12)
+	local st = Stroke(b, Theme.Accent, 1.5)
+	st.Transparency = 1
+ 
+	local center = CreatePage(CenterContent)
+	local right = CreatePage(RightContent)
+ 
+	Tabs[name] = { Button = b, Stroke = st, Center = center, Right = right, Icon = icon }
+	table.insert(TabOrder, name)
+	b.MouseButton1Click:Connect(function() SelectTab(name) end)
+	return center, right
+end
+ 
+SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local q = string.lower(SearchBox.Text)
+	for name, t in pairs(Tabs) do
+		t.Button.Visible = (q == "") or (string.find(string.lower(name), q, 1, true) ~= nil)
+	end
+end)
  
 --------------------------------------------------------------------
 -- CHARACTER / MAP HELPERS
@@ -866,7 +1301,7 @@ Connect(UserInputService.JumpRequest, function()
 end)
  
 --------------------------------------------------------------------
--- MISC FEATURES
+-- MISC / VISUAL FEATURES
 --------------------------------------------------------------------
 local AntiAfkConn = nil
 local function SetAntiAfk(on)
@@ -885,28 +1320,43 @@ local function SetAntiAfk(on)
 	end
 end
  
+-- Lighting (Fullbright + Winter Night)
 local LightBackup = nil
-local function SetFullbright(on)
-	if on then
-		if not LightBackup then
-			LightBackup = {
-				Brightness = Lighting.Brightness,
-				ClockTime = Lighting.ClockTime,
-				GlobalShadows = Lighting.GlobalShadows,
-				Ambient = Lighting.Ambient,
-				FogEnd = Lighting.FogEnd,
-			}
+local Fullbright, WinterNight = false, false
+ 
+local function ApplyLighting()
+	if not Fullbright and not WinterNight then
+		if LightBackup then
+			for k, v in pairs(LightBackup) do
+				pcall(function() Lighting[k] = v end)
+			end
+			LightBackup = nil
 		end
+		return
+	end
+ 
+	if not LightBackup then
+		LightBackup = {
+			Brightness = Lighting.Brightness,
+			ClockTime = Lighting.ClockTime,
+			GlobalShadows = Lighting.GlobalShadows,
+			Ambient = Lighting.Ambient,
+			OutdoorAmbient = Lighting.OutdoorAmbient,
+			FogEnd = Lighting.FogEnd,
+		}
+	end
+ 
+	if WinterNight then
+		Lighting.ClockTime = 20
+		Lighting.Ambient = Color3.fromRGB(70, 80, 130)
+		Lighting.OutdoorAmbient = Color3.fromRGB(80, 90, 140)
+	end
+	if Fullbright then
 		Lighting.Brightness = 2
-		Lighting.ClockTime = 14
 		Lighting.GlobalShadows = false
 		Lighting.Ambient = Color3.fromRGB(180, 180, 180)
+		Lighting.OutdoorAmbient = Color3.fromRGB(180, 180, 180)
 		Lighting.FogEnd = 1e6
-	elseif LightBackup then
-		for k, v in pairs(LightBackup) do
-			Lighting[k] = v
-		end
-		LightBackup = nil
 	end
 end
  
@@ -923,88 +1373,140 @@ local function FpsBoost()
 	Notify("FPS Boost applied (" .. n .. " effects off)")
 end
  
---------------------------------------------------------------------
--- BUILD PAGES
---------------------------------------------------------------------
--- HOME
-local Home = CreatePage("Home")
-CreateHeader(Home, "Welcome")
-CreateText(Home, "Hello, " .. Player.DisplayName .. "! Welcome to Crimson Hub.", 40)
-CreateHeader(Home, "Info")
-CreateText(Home, "Version 1.0", 18)
-CreateText(Home, "RightShift = itago / ipakita ang hub. Pwede ka ring mag-minimize gamit ang [-] button.", 58)
-CreateText(Home, "Piliin ang tab sa kaliwa para sa mga feature.", 40)
+local Cheers = {
+	"🎄 Merry Christmas!",
+	"🎁 Happy Holidays!",
+	"⛄ Stay warm and have fun!",
+	"🎅 Ho ho ho!",
+	"❄ Maligayang Pasko!",
+}
  
+--------------------------------------------------------------------
+-- BUILD TABS / PAGES
+--------------------------------------------------------------------
 -- FARM
-local Farm = CreatePage("Farm")
-CreateHeader(Farm, "Coin Farm")
-FarmToggle = CreateToggle(Farm, "Auto Farm Coins", false, function(v)
-	if v then StartFarming() else StopFarming() end
-end)
-CreateSlider(Farm, "Farm Speed", Config.MinSpeed, Config.MaxSpeed, Config.Speed, 1, function(v)
-	Config.Speed = v
-end)
-CreateSlider(Farm, "Farm Depth", 2, 10, Config.Depth, 0.5, function(v)
-	Config.Depth = v
-end)
-CreateHeader(Farm, "Stats")
-StatLabels.Coins = CreateStat(Farm, "Coins")
-StatLabels.Cph = CreateStat(Farm, "Coins / Hour")
-StatLabels.Timer = CreateStat(Farm, "Timer")
-StatLabels.Timer.Text = "00:00"
-CreateButton(Farm, "Reset Stats", function()
-	ResetStats()
-	Notify("Stats reset")
-end)
+do
+	local c, r = CreateTab("Farm", "🪙")
+	local card = CreateCard(c, "Auto Farm 🪙")
+	FarmToggle = CreateToggle(card, "Auto Farm Coins", false, function(v)
+		if v then StartFarming() else StopFarming() end
+	end)
+	CreateSlider(card, "Farm Speed", Config.MinSpeed, Config.MaxSpeed, Config.Speed, 1, function(v)
+		Config.Speed = v
+	end)
+	CreateSlider(card, "Farm Depth", 2, 10, Config.Depth, 0.5, function(v)
+		Config.Depth = v
+	end)
+ 
+	local stats = CreateCard(r, "Stats 📊")
+	StatLabels.Coins = CreateStat(stats, "Coins")
+	StatLabels.Cph = CreateStat(stats, "Coins / Hour")
+	StatLabels.Timer = CreateStat(stats, "Timer")
+	StatLabels.Timer.Text = "00:00"
+	CreateButton(stats, "Reset Stats", function()
+		ResetStats()
+		Notify("Stats reset")
+	end)
+end
  
 -- PLAYER
-local PlayerPage = CreatePage("Player")
-CreateHeader(PlayerPage, "Movement")
-CreateToggle(PlayerPage, "WalkSpeed", false, function(v)
-	Mods.WalkSpeed = v
-	if not v then
-		local _, Hum = GetParts()
-		if Hum then Hum.WalkSpeed = 16 end
-	end
-end)
-CreateSlider(PlayerPage, "WalkSpeed Value", 16, 100, Mods.WalkValue, 1, function(v)
-	Mods.WalkValue = v
-end)
-CreateToggle(PlayerPage, "JumpPower", false, function(v)
-	Mods.Jump = v
-	if not v then
-		local _, Hum = GetParts()
-		if Hum then Hum.JumpPower = 50 end
-	end
-end)
-CreateSlider(PlayerPage, "JumpPower Value", 50, 200, Mods.JumpValue, 1, function(v)
-	Mods.JumpValue = v
-end)
-CreateToggle(PlayerPage, "Infinite Jump", false, function(v)
-	Mods.InfJump = v
-end)
-CreateToggle(PlayerPage, "Noclip", false, function(v)
-	SetNoclip("manual", v)
-end)
+do
+	local c, r = CreateTab("Player", "🏃")
+	local card = CreateCard(c, "Movement")
+	CreateToggle(card, "WalkSpeed", false, function(v)
+		Mods.WalkSpeed = v
+		if not v then
+			local _, Hum = GetParts()
+			if Hum then Hum.WalkSpeed = 16 end
+		end
+	end)
+	CreateSlider(card, "WalkSpeed Value", 16, 100, Mods.WalkValue, 1, function(v)
+		Mods.WalkValue = v
+	end)
+	CreateToggle(card, "JumpPower", false, function(v)
+		Mods.Jump = v
+		if not v then
+			local _, Hum = GetParts()
+			if Hum then Hum.JumpPower = 50 end
+		end
+	end)
+	CreateSlider(card, "JumpPower Value", 50, 200, Mods.JumpValue, 1, function(v)
+		Mods.JumpValue = v
+	end)
+ 
+	local extra = CreateCard(r, "Extras")
+	CreateToggle(extra, "Infinite Jump", false, function(v)
+		Mods.InfJump = v
+	end)
+	CreateToggle(extra, "Noclip", false, function(v)
+		SetNoclip("manual", v)
+	end)
+end
+ 
+-- VISUALS
+do
+	local c, r = CreateTab("Visuals", "👁")
+	local card = CreateCard(c, "Lighting")
+	CreateToggle(card, "Fullbright", false, function(v)
+		Fullbright = v
+		ApplyLighting()
+	end)
+	CreateToggle(card, "Winter Night 🌙", false, function(v)
+		WinterNight = v
+		ApplyLighting()
+	end)
+ 
+	local perf = CreateCard(r, "Performance")
+	CreateButton(perf, "FPS Boost", FpsBoost)
+end
+ 
+-- CHRISTMAS
+local LightsToggle, DecorToggle
+do
+	local c, r = CreateTab("Christmas", "🎄")
+	local card = CreateCard(c, "Christmas Features 🎄")
+	LightsToggle = CreateToggle(card, "Blinking Lights 💡", true, function(v)
+		LightRow.Visible = v
+	end)
+	DecorToggle = CreateToggle(card, "Decorations 🎅", true, function(v)
+		Decor.Visible = v
+	end)
+	CreateToggle(card, "Winter Night 🌙", false, function(v)
+		WinterNight = v
+		ApplyLighting()
+	end)
+ 
+	local greet = CreateCard(r, "Greeting 🎁")
+	CreateText(greet, "Spread some Christmas cheer!", 34)
+	CreateButton(greet, "Send Cheer 🎅", function()
+		Notify(Cheers[math.random(1, #Cheers)])
+	end)
+end
  
 -- MISC
-local Misc = CreatePage("Misc")
-CreateHeader(Misc, "Utility")
-CreateToggle(Misc, "Anti-AFK", false, SetAntiAfk)
-CreateToggle(Misc, "Fullbright", false, SetFullbright)
-CreateButton(Misc, "FPS Boost", FpsBoost)
-CreateButton(Misc, "Rejoin Server", function()
-	Notify("Rejoining...")
-	TeleportService:Teleport(game.PlaceId, Player)
-end)
-CreateHeader(Misc, "Hub")
-local DestroyBtn = CreateButton(Misc, "Unload Crimson Hub", function() end) -- naka-bind sa baba
+local DestroyBtn
+do
+	local c, r = CreateTab("Misc", "🧰")
+	local card = CreateCard(c, "Utility")
+	CreateToggle(card, "Anti-AFK", false, SetAntiAfk)
+	CreateButton(card, "Rejoin Server", function()
+		Notify("Rejoining...")
+		TeleportService:Teleport(game.PlaceId, Player)
+	end)
  
-CreateTab("Home")
-CreateTab("Farm")
-CreateTab("Player")
-CreateTab("Misc")
-SelectTab("Home")
+	local hub = CreateCard(r, "Hub")
+	CreateText(hub, "RightShift = itago / ipakita ang hub.\nGamitin ang [-] para mag-minimize.", 56)
+	DestroyBtn = CreateButton(hub, "Unload Crimson Hub", function() end)
+end
+ 
+-- Snow toggle sa sidebar (ilalim)
+local SnowToggle = CreateToggle(SnowBar, "❄ Snow", true, function(v)
+	SnowHolder.Visible = v
+end)
+SnowToggle.Row.Position = UDim2.new(0, 12, 0, 1)
+SnowToggle.Row.Size = UDim2.new(1, -24, 1, -2)
+ 
+SelectTab("Farm")
  
 --------------------------------------------------------------------
 -- DESTROY
@@ -1022,7 +1524,8 @@ local function DestroyAll()
 	NoclipSources = {}
 	RefreshNoclip()
 	SetAntiAfk(false)
-	SetFullbright(false)
+	Fullbright, WinterNight = false, false
+	ApplyLighting()
 	for _, c in ipairs(Connections) do
 		pcall(function() c:Disconnect() end)
 	end
@@ -1051,29 +1554,26 @@ Splash.BackgroundColor3 = Theme.Bg
 Splash.BorderSizePixel = 0
 Splash.Parent = Gui
 Corner(Splash, 14)
-local SplashStroke = Instance.new("UIStroke", Splash)
-SplashStroke.Color = Theme.Accent
-SplashStroke.Thickness = 2
+local SplashStroke = Stroke(Splash, Theme.Gold, 2)
  
-local SplashTitle = Instance.new("TextLabel")
-SplashTitle.BackgroundTransparency = 1
-SplashTitle.Size = UDim2.new(1, -20, 0, 40)
-SplashTitle.Position = UDim2.new(0, 10, 0, 28)
-SplashTitle.Font = Enum.Font.GothamBold
-SplashTitle.TextSize = 26
-SplashTitle.TextColor3 = Theme.Text
-SplashTitle.Text = "Welcome to Crimson Hub"
-SplashTitle.Parent = Splash
+local SplashTitle = Label(Splash, {
+	Text = "Welcome to Crimson Hub",
+	Font = Enum.Font.GothamBold,
+	Size = 26,
+	AlignX = Enum.TextXAlignment.Center,
+	Dim = UDim2.new(1, -20, 0, 40),
+	Pos = UDim2.new(0, 10, 0, 28),
+})
  
-local SplashSub = Instance.new("TextLabel")
-SplashSub.BackgroundTransparency = 1
-SplashSub.Size = UDim2.new(1, -20, 0, 24)
-SplashSub.Position = UDim2.new(0, 10, 0, 72)
-SplashSub.Font = Enum.Font.Gotham
-SplashSub.TextSize = 16
-SplashSub.TextColor3 = Theme.SubText
-SplashSub.Text = "Hello, " .. Player.DisplayName
-SplashSub.Parent = Splash
+local SplashSub = Label(Splash, {
+	Text = "🎄 Merry Christmas, " .. Player.DisplayName .. "! 🎁",
+	Font = Enum.Font.Gotham,
+	Size = 16,
+	Color = Theme.SubText,
+	AlignX = Enum.TextXAlignment.Center,
+	Dim = UDim2.new(1, -20, 0, 24),
+	Pos = UDim2.new(0, 10, 0, 72),
+})
  
 local BarBg = Instance.new("Frame")
 BarBg.Size = UDim2.new(1, -60, 0, 8)
@@ -1085,12 +1585,13 @@ Corner(BarBg, 4)
  
 local BarFill = Instance.new("Frame")
 BarFill.Size = UDim2.new(0, 0, 1, 0)
-BarFill.BackgroundColor3 = Theme.Accent
+BarFill.BackgroundColor3 = Theme.Gold
 BarFill.BorderSizePixel = 0
 BarFill.Parent = BarBg
 Corner(BarFill, 4)
  
 task.spawn(function()
+	CreateSnow(Splash, 45)
 	TweenService:Create(BarFill, TweenInfo.new(1.8, Enum.EasingStyle.Quad), { Size = UDim2.new(1, 0, 1, 0) }):Play()
 	task.wait(2.1)
 	if Destroyed then return end
@@ -1108,7 +1609,7 @@ task.spawn(function()
 	Splash:Destroy()
 	HubReady = true
 	SetHubVisible(true)
-	Notify("Crimson Hub loaded")
+	Notify("🎄 Merry Christmas! Crimson Hub loaded")
 end)
  
 --------------------------------------------------------------------
