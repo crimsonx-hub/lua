@@ -1,108 +1,547 @@
-local MainGui = {}
+--// Crimson Hub
+--// Welcome screen + sidebar tabs (Home / Farm / Player / Misc)
+--// RightShift = hide/show  |  API: _G.CrimsonHub
+ 
+if _G.CrimsonHub and _G.CrimsonHub.Destroy then
+	pcall(_G.CrimsonHub.Destroy)
+end
+ 
 local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
-
+local Lighting = game:GetService("Lighting")
+local TeleportService = game:GetService("TeleportService")
+ 
 local Player = Players.LocalPlayer
-
-MainGui["1"] = Instance.new("ScreenGui", CoreGui)
-MainGui["1"].IgnoreGuiInset = true
-MainGui["1"].DisplayOrder = 999999999
-MainGui["1"].ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-MainGui["1"].ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-MainGui["1"].ResetOnSpawn = false
-
-MainGui["2"] = Instance.new("ImageLabel", MainGui["1"])
-MainGui["2"].BorderSizePixel = 0
-MainGui["2"].BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-MainGui["2"].Image = "rbxassetid://106004218806602"
-MainGui["2"].Size = UDim2.new(0, 498, 0, 339)
-MainGui["2"].BorderColor3 = Color3.fromRGB(0, 0, 0)
-MainGui["2"].BackgroundTransparency = 1
-MainGui["2"].Position = UDim2.new(0.18619, 0, 0.25468, 0)
-
-MainGui["3"] = Instance.new("TextLabel", MainGui["2"])
-MainGui["3"].TextWrapped = true
-MainGui["3"].BorderSizePixel = 0
-MainGui["3"].TextSize = 25
-MainGui["3"].BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-MainGui["3"].Font = Enum.Font.GothamBold
-MainGui["3"].TextColor3 = Color3.fromRGB(255, 255, 255)
-MainGui["3"].BackgroundTransparency = 1
-MainGui["3"].Size = UDim2.new(0, 93, 0, 22)
-MainGui["3"].BorderColor3 = Color3.fromRGB(0, 0, 0)
-MainGui["3"].Text = "0"
-MainGui["3"].Name = "CoinsCollected"
-MainGui["3"].Position = UDim2.new(0.60241, 0, 0.43068, 0)
-
-MainGui["4"] = Instance.new("TextLabel", MainGui["2"])
-MainGui["4"].TextWrapped = true
-MainGui["4"].BorderSizePixel = 0
-MainGui["4"].TextSize = 25
-MainGui["4"].BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-MainGui["4"].Font = Enum.Font.GothamBold
-MainGui["4"].TextColor3 = Color3.fromRGB(255, 255, 255)
-MainGui["4"].BackgroundTransparency = 1
-MainGui["4"].Size = UDim2.new(0, 83, 0, 22)
-MainGui["4"].BorderColor3 = Color3.fromRGB(0, 0, 0)
-MainGui["4"].Text = "0"
-MainGui["4"].Name = "CoinsPerHour"
-MainGui["4"].Position = UDim2.new(0.61245, 0, 0.60177, 0)
-
-MainGui["5"] = Instance.new("TextLabel", MainGui["2"])
-MainGui["5"].TextWrapped = true
-MainGui["5"].BorderSizePixel = 0
-MainGui["5"].TextSize = 25
-MainGui["5"].BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-MainGui["5"].Font = Enum.Font.GothamBold
-MainGui["5"].TextColor3 = Color3.fromRGB(255, 255, 255)
-MainGui["5"].BackgroundTransparency = 1
-MainGui["5"].Size = UDim2.new(0, 88, 0, 22)
-MainGui["5"].BorderColor3 = Color3.fromRGB(0, 0, 0)
-MainGui["5"].Text = "00:00"
-MainGui["5"].Name = "Timer"
-MainGui["5"].Position = UDim2.new(0.61245, 0, 0.77581, 0)
-
-local Dragging = false
-local DragStart, StartPos
-MainGui["2"].InputBegan:Connect(function(Input)
-	if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-		Dragging = true
-		DragStart = Input.Position
-		StartPos = MainGui["2"].Position
-		Input.Changed:Connect(function()
-			if Input.UserInputState == Enum.UserInputState.End then
-				Dragging = false
-			end
-		end)
+ 
+--------------------------------------------------------------------
+-- CONFIG / STATE
+--------------------------------------------------------------------
+local Config = {
+	Speed = 28,
+	MinSpeed = 5,
+	MaxSpeed = 80,
+	Depth = 3.5,
+	CollectRadius = 8,
+	CoinTimeout = 4,
+}
+ 
+local State = {
+	Running = false,
+	RunId = 0,
+	Coins = 0,
+	StartTime = 0,
+	ElapsedBeforePause = 0,
+}
+ 
+local Theme = {
+	Bg = Color3.fromRGB(18, 12, 15),
+	Panel = Color3.fromRGB(30, 20, 24),
+	PanelLight = Color3.fromRGB(44, 28, 34),
+	Accent = Color3.fromRGB(200, 25, 55),
+	AccentDark = Color3.fromRGB(130, 15, 35),
+	Text = Color3.fromRGB(255, 255, 255),
+	SubText = Color3.fromRGB(180, 160, 166),
+	Off = Color3.fromRGB(70, 55, 60),
+}
+ 
+local Connections = {}
+local Cleanups = {}
+local Destroyed = false
+ 
+local function Connect(signal, fn)
+	local c = signal:Connect(fn)
+	table.insert(Connections, c)
+	return c
+end
+ 
+local function Corner(inst, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 8)
+	c.Parent = inst
+	return c
+end
+ 
+--------------------------------------------------------------------
+-- ROOT GUI
+--------------------------------------------------------------------
+local function GetGuiParent()
+	local ok, hui = pcall(function()
+		return gethui and gethui()
+	end)
+	if ok and hui then return hui end
+	return CoreGui
+end
+ 
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "CrimsonHub"
+Gui.IgnoreGuiInset = true
+Gui.DisplayOrder = 999999999
+Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+Gui.ResetOnSpawn = false
+Gui.Parent = GetGuiParent()
+ 
+--------------------------------------------------------------------
+-- NOTIFY (toast)
+--------------------------------------------------------------------
+local Toast = Instance.new("TextLabel")
+Toast.AnchorPoint = Vector2.new(0.5, 0)
+Toast.Position = UDim2.new(0.5, 0, 0, -50)
+Toast.Size = UDim2.new(0, 280, 0, 36)
+Toast.BackgroundColor3 = Theme.Panel
+Toast.TextColor3 = Theme.Text
+Toast.Font = Enum.Font.GothamMedium
+Toast.TextSize = 14
+Toast.Text = ""
+Toast.ZIndex = 50
+Toast.Parent = Gui
+Corner(Toast, 8)
+local ToastStroke = Instance.new("UIStroke", Toast)
+ToastStroke.Color = Theme.Accent
+ToastStroke.Thickness = 1.5
+ 
+local ToastId = 0
+local function Notify(text)
+	ToastId += 1
+	local id = ToastId
+	Toast.Text = text
+	TweenService:Create(Toast, TweenInfo.new(0.25, Enum.EasingStyle.Quad), { Position = UDim2.new(0.5, 0, 0, 20) }):Play()
+	task.delay(2.2, function()
+		if ToastId == id and Toast.Parent then
+			TweenService:Create(Toast, TweenInfo.new(0.25), { Position = UDim2.new(0.5, 0, 0, -50) }):Play()
+		end
+	end)
+end
+ 
+--------------------------------------------------------------------
+-- MAIN WINDOW
+--------------------------------------------------------------------
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.new(0, 470, 0, 330)
+Main.Position = UDim2.new(0.5, -235, 0.5, -165)
+Main.BackgroundColor3 = Theme.Bg
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Visible = false
+Main.Parent = Gui
+Corner(Main, 12)
+local MainStroke = Instance.new("UIStroke", Main)
+MainStroke.Color = Theme.Accent
+MainStroke.Thickness = 1.5
+ 
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 38)
+TitleBar.BackgroundColor3 = Theme.AccentDark
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = Main
+Corner(TitleBar, 12)
+ 
+local TitleFix = Instance.new("Frame")
+TitleFix.Size = UDim2.new(1, 0, 0, 12)
+TitleFix.Position = UDim2.new(0, 0, 1, -12)
+TitleFix.BackgroundColor3 = Theme.AccentDark
+TitleFix.BorderSizePixel = 0
+TitleFix.Parent = TitleBar
+ 
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Size = UDim2.new(1, -90, 1, 0)
+TitleLabel.Position = UDim2.new(0, 14, 0, 0)
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextSize = 17
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.TextColor3 = Theme.Text
+TitleLabel.Text = "CRIMSON HUB"
+TitleLabel.Parent = TitleBar
+ 
+local function TitleButton(text, xOffset, color)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, 26, 0, 26)
+	b.Position = UDim2.new(1, xOffset, 0, 6)
+	b.BackgroundColor3 = color
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 14
+	b.TextColor3 = Theme.Text
+	b.Text = text
+	b.Parent = TitleBar
+	Corner(b, 6)
+	return b
+end
+ 
+local MinBtn = TitleButton("-", -62, Color3.fromRGB(60, 40, 46))
+local CloseBtn = TitleButton("X", -32, Color3.fromRGB(30, 20, 24))
+ 
+local Sidebar = Instance.new("Frame")
+Sidebar.Position = UDim2.new(0, 8, 0, 46)
+Sidebar.Size = UDim2.new(0, 108, 1, -54)
+Sidebar.BackgroundColor3 = Theme.Panel
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = Main
+Corner(Sidebar, 10)
+local SideLayout = Instance.new("UIListLayout", Sidebar)
+SideLayout.Padding = UDim.new(0, 6)
+local SidePad = Instance.new("UIPadding", Sidebar)
+SidePad.PaddingTop = UDim.new(0, 8)
+SidePad.PaddingLeft = UDim.new(0, 6)
+SidePad.PaddingRight = UDim.new(0, 6)
+ 
+local Content = Instance.new("Frame")
+Content.Position = UDim2.new(0, 124, 0, 46)
+Content.Size = UDim2.new(1, -132, 1, -54)
+Content.BackgroundTransparency = 1
+Content.Parent = Main
+ 
+-- Floating open button (kapag naka-minimize)
+local OpenBtn = Instance.new("TextButton")
+OpenBtn.Size = UDim2.new(0, 46, 0, 46)
+OpenBtn.Position = UDim2.new(0, 14, 0.5, -23)
+OpenBtn.BackgroundColor3 = Theme.Accent
+OpenBtn.Font = Enum.Font.GothamBold
+OpenBtn.TextSize = 20
+OpenBtn.TextColor3 = Theme.Text
+OpenBtn.Text = "C"
+OpenBtn.Visible = false
+OpenBtn.Parent = Gui
+Corner(OpenBtn, 23)
+ 
+local HubReady = false
+local function SetHubVisible(v)
+	if not HubReady then return end
+	Main.Visible = v
+	OpenBtn.Visible = not v
+end
+ 
+MinBtn.MouseButton1Click:Connect(function() SetHubVisible(false) end)
+OpenBtn.MouseButton1Click:Connect(function() SetHubVisible(true) end)
+ 
+--------------------------------------------------------------------
+-- DRAG (window + sliders)
+--------------------------------------------------------------------
+local WindowDrag = { Active = false, Start = nil, StartPos = nil }
+local ActiveSlider = nil
+ 
+local function IsPointer(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+end
+ 
+TitleBar.InputBegan:Connect(function(input)
+	if IsPointer(input) then
+		WindowDrag.Active = true
+		WindowDrag.Start = input.Position
+		WindowDrag.StartPos = Main.Position
 	end
 end)
-UserInputService.InputChanged:Connect(function(Input)
-	if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) then
-		local Delta = Input.Position - DragStart
-		MainGui["2"].Position = UDim2.new(
-			StartPos.X.Scale,
-			StartPos.X.Offset + Delta.X,
-			StartPos.Y.Scale,
-			StartPos.Y.Offset + Delta.Y
+ 
+Connect(UserInputService.InputChanged, function(input)
+	local moving = input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch
+	if not moving then return end
+	if WindowDrag.Active then
+		local d = input.Position - WindowDrag.Start
+		Main.Position = UDim2.new(
+			WindowDrag.StartPos.X.Scale, WindowDrag.StartPos.X.Offset + d.X,
+			WindowDrag.StartPos.Y.Scale, WindowDrag.StartPos.Y.Offset + d.Y
 		)
+	elseif ActiveSlider then
+		ActiveSlider(input)
 	end
 end)
-
-local IsFarming = false
-local FarmingThread = nil
-local TimerThread = nil
-local CoinsCollected = 0
-local StartTime = os.time()
-
-local FarmSpeed = 28
-local FarmDepth = 3.5
-local ClipWas = {}
-local ClipConn = nil
-local ActiveTween = nil
-
+ 
+Connect(UserInputService.InputEnded, function(input)
+	if IsPointer(input) then
+		WindowDrag.Active = false
+		ActiveSlider = nil
+	end
+end)
+ 
+Connect(UserInputService.InputBegan, function(input, processed)
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.RightShift then
+		SetHubVisible(not Main.Visible)
+	end
+end)
+ 
+--------------------------------------------------------------------
+-- UI COMPONENTS
+--------------------------------------------------------------------
+local Pages = {}
+local TabButtons = {}
+ 
+local function CreatePage(name)
+	local Page = Instance.new("ScrollingFrame")
+	Page.Name = name
+	Page.Size = UDim2.new(1, 0, 1, 0)
+	Page.BackgroundTransparency = 1
+	Page.BorderSizePixel = 0
+	Page.ScrollBarThickness = 3
+	Page.ScrollBarImageColor3 = Theme.Accent
+	Page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	Page.CanvasSize = UDim2.new()
+	Page.Visible = false
+	Page.Parent = Content
+	local L = Instance.new("UIListLayout", Page)
+	L.Padding = UDim.new(0, 6)
+	L.SortOrder = Enum.SortOrder.LayoutOrder
+	local P = Instance.new("UIPadding", Page)
+	P.PaddingRight = UDim.new(0, 8)
+	Pages[name] = Page
+	return Page
+end
+ 
+local function SelectTab(name)
+	for n, page in pairs(Pages) do
+		page.Visible = (n == name)
+	end
+	for n, btn in pairs(TabButtons) do
+		btn.BackgroundColor3 = (n == name) and Theme.Accent or Theme.PanelLight
+	end
+end
+ 
+local function CreateTab(name)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, 0, 0, 34)
+	b.BackgroundColor3 = Theme.PanelLight
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 14
+	b.TextColor3 = Theme.Text
+	b.Text = name
+	b.AutoButtonColor = true
+	b.Parent = Sidebar
+	Corner(b, 8)
+	b.MouseButton1Click:Connect(function() SelectTab(name) end)
+	TabButtons[name] = b
+	return b
+end
+ 
+local function CreateHeader(parent, text)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, 0, 0, 20)
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = 13
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextColor3 = Theme.Accent
+	l.Text = string.upper(text)
+	l.Parent = parent
+	return l
+end
+ 
+local function CreateText(parent, text, height)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, 0, 0, height or 20)
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.Gotham
+	l.TextSize = 14
+	l.TextWrapped = true
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextYAlignment = Enum.TextYAlignment.Top
+	l.TextColor3 = Theme.SubText
+	l.Text = text
+	l.Parent = parent
+	return l
+end
+ 
+local function CreateStat(parent, name)
+	local Row = Instance.new("Frame")
+	Row.Size = UDim2.new(1, 0, 0, 28)
+	Row.BackgroundColor3 = Theme.Panel
+	Row.BorderSizePixel = 0
+	Row.Parent = parent
+	Corner(Row, 8)
+ 
+	local L = Instance.new("TextLabel")
+	L.BackgroundTransparency = 1
+	L.Size = UDim2.new(0.5, -10, 1, 0)
+	L.Position = UDim2.new(0, 10, 0, 0)
+	L.Font = Enum.Font.Gotham
+	L.TextSize = 14
+	L.TextXAlignment = Enum.TextXAlignment.Left
+	L.TextColor3 = Theme.SubText
+	L.Text = name
+	L.Parent = Row
+ 
+	local V = Instance.new("TextLabel")
+	V.BackgroundTransparency = 1
+	V.Size = UDim2.new(0.5, -10, 1, 0)
+	V.Position = UDim2.new(0.5, 0, 0, 0)
+	V.Font = Enum.Font.GothamBold
+	V.TextSize = 15
+	V.TextXAlignment = Enum.TextXAlignment.Right
+	V.TextColor3 = Theme.Text
+	V.Text = "0"
+	V.Parent = Row
+	return V
+end
+ 
+local function CreateButton(parent, text, callback)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, 0, 0, 36)
+	b.BackgroundColor3 = Theme.PanelLight
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 14
+	b.TextColor3 = Theme.Text
+	b.Text = text
+	b.AutoButtonColor = true
+	b.Parent = parent
+	Corner(b, 8)
+	b.MouseButton1Click:Connect(function()
+		local ok, err = pcall(callback)
+		if not ok then warn("[CrimsonHub] " .. tostring(err)) end
+	end)
+	return b
+end
+ 
+local function CreateToggle(parent, text, default, callback)
+	local Row = Instance.new("TextButton")
+	Row.Size = UDim2.new(1, 0, 0, 38)
+	Row.BackgroundColor3 = Theme.Panel
+	Row.Text = ""
+	Row.AutoButtonColor = false
+	Row.Parent = parent
+	Corner(Row, 8)
+ 
+	local Label = Instance.new("TextLabel")
+	Label.BackgroundTransparency = 1
+	Label.Size = UDim2.new(1, -70, 1, 0)
+	Label.Position = UDim2.new(0, 12, 0, 0)
+	Label.Font = Enum.Font.GothamMedium
+	Label.TextSize = 14
+	Label.TextXAlignment = Enum.TextXAlignment.Left
+	Label.TextColor3 = Theme.Text
+	Label.Text = text
+	Label.Parent = Row
+ 
+	local Switch = Instance.new("Frame")
+	Switch.Size = UDim2.new(0, 42, 0, 22)
+	Switch.Position = UDim2.new(1, -54, 0.5, -11)
+	Switch.BackgroundColor3 = Theme.Off
+	Switch.BorderSizePixel = 0
+	Switch.Parent = Row
+	Corner(Switch, 11)
+ 
+	local Dot = Instance.new("Frame")
+	Dot.Size = UDim2.new(0, 16, 0, 16)
+	Dot.Position = UDim2.new(0, 3, 0.5, -8)
+	Dot.BackgroundColor3 = Theme.Text
+	Dot.BorderSizePixel = 0
+	Dot.Parent = Switch
+	Corner(Dot, 8)
+ 
+	local obj = { Value = false }
+	function obj.Set(v, silent)
+		obj.Value = v and true or false
+		local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
+		TweenService:Create(Switch, info, { BackgroundColor3 = obj.Value and Theme.Accent or Theme.Off }):Play()
+		TweenService:Create(Dot, info, {
+			Position = obj.Value and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8),
+		}):Play()
+		if not silent and callback then
+			task.spawn(function()
+				local ok, err = pcall(callback, obj.Value)
+				if not ok then warn("[CrimsonHub] " .. tostring(err)) end
+			end)
+		end
+	end
+	Row.MouseButton1Click:Connect(function() obj.Set(not obj.Value) end)
+	obj.Set(default or false, true)
+	return obj
+end
+ 
+local function CreateSlider(parent, text, min, max, default, step, callback)
+	local Row = Instance.new("Frame")
+	Row.Size = UDim2.new(1, 0, 0, 52)
+	Row.BackgroundColor3 = Theme.Panel
+	Row.BorderSizePixel = 0
+	Row.Parent = parent
+	Corner(Row, 8)
+ 
+	local Label = Instance.new("TextLabel")
+	Label.BackgroundTransparency = 1
+	Label.Size = UDim2.new(1, -24, 0, 22)
+	Label.Position = UDim2.new(0, 12, 0, 4)
+	Label.Font = Enum.Font.GothamMedium
+	Label.TextSize = 14
+	Label.TextXAlignment = Enum.TextXAlignment.Left
+	Label.TextColor3 = Theme.Text
+	Label.Parent = Row
+ 
+	local Track = Instance.new("Frame")
+	Track.Size = UDim2.new(1, -24, 0, 8)
+	Track.Position = UDim2.new(0, 12, 0, 34)
+	Track.BackgroundColor3 = Theme.Off
+	Track.BorderSizePixel = 0
+	Track.Parent = Row
+	Corner(Track, 4)
+ 
+	local Fill = Instance.new("Frame")
+	Fill.Size = UDim2.new(0, 0, 1, 0)
+	Fill.BackgroundColor3 = Theme.Accent
+	Fill.BorderSizePixel = 0
+	Fill.Parent = Track
+	Corner(Fill, 4)
+ 
+	local Knob = Instance.new("Frame")
+	Knob.Size = UDim2.new(0, 16, 0, 16)
+	Knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	Knob.Position = UDim2.new(0, 0, 0.5, 0)
+	Knob.BackgroundColor3 = Theme.Text
+	Knob.BorderSizePixel = 0
+	Knob.Parent = Track
+	Corner(Knob, 8)
+ 
+	local Hit = Instance.new("TextButton")
+	Hit.BackgroundTransparency = 1
+	Hit.Text = ""
+	Hit.Size = UDim2.new(1, 0, 0, 30)
+	Hit.Position = UDim2.new(0, 0, 0.5, -15)
+	Hit.Parent = Track
+ 
+	step = step or 1
+	local obj = { Value = default }
+ 
+	local function fmt(v)
+		if step < 1 then return string.format("%.1f", v) end
+		return tostring(math.floor(v + 0.5))
+	end
+ 
+	function obj.Set(v, silent)
+		v = math.clamp(v, min, max)
+		v = math.floor(v / step + 0.5) * step
+		v = math.clamp(v, min, max)
+		obj.Value = v
+		local a = (v - min) / (max - min)
+		Fill.Size = UDim2.new(a, 0, 1, 0)
+		Knob.Position = UDim2.new(a, 0, 0.5, 0)
+		Label.Text = text .. ": " .. fmt(v)
+		if not silent and callback then
+			local ok, err = pcall(callback, v)
+			if not ok then warn("[CrimsonHub] " .. tostring(err)) end
+		end
+	end
+ 
+	local function fromInput(input)
+		local rel = (input.Position.X - Track.AbsolutePosition.X) / math.max(Track.AbsoluteSize.X, 1)
+		obj.Set(min + math.clamp(rel, 0, 1) * (max - min))
+	end
+ 
+	Hit.InputBegan:Connect(function(input)
+		if IsPointer(input) then
+			ActiveSlider = fromInput
+			fromInput(input)
+		end
+	end)
+ 
+	obj.Set(default, true)
+	return obj
+end
+ 
+--------------------------------------------------------------------
+-- CHARACTER / MAP HELPERS
+--------------------------------------------------------------------
 local function GetParts()
 	local Char = Player.Character
 	if Char then
@@ -114,55 +553,74 @@ local function GetParts()
 	end
 	return nil, nil
 end
-
+ 
 local function GetMap()
 	for _, Obj in ipairs(workspace:GetChildren()) do
-		if Obj:FindFirstChild("CoinContainer") or (Obj:GetAttribute("MapID") and Obj:FindFirstChild("CoinContainer")) then
+		if Obj:FindFirstChild("CoinContainer") then
 			return Obj
 		end
 	end
 	return nil
 end
-
+ 
+local function IsCollected(Coin)
+	if not Coin or not Coin.Parent then return true end
+	local Visual = Coin:FindFirstChild("CoinVisual")
+	if Visual then
+		return Visual:GetAttribute("Collected") == true or not Visual.Parent
+	end
+	return Coin:GetAttribute("Collected") == true
+end
+ 
 local function GetNearest(Root)
 	if not Root then return nil end
 	local Map = GetMap()
 	if not Map then return nil end
 	local Container = Map:FindFirstChild("CoinContainer")
 	if not Container then return nil end
-
+ 
 	local Closest, Dist = nil, math.huge
 	for _, Coin in ipairs(Container:GetChildren()) do
-
-		local Visual = Coin:FindFirstChild("CoinVisual")
-		local ok = false
-		if Visual and not Visual:GetAttribute("Collected") then
-			ok = true
-		elseif Coin.Name == "Coin_Server" and not Coin:GetAttribute("Collected") then
-			ok = true
-		end
-		if ok then
-			local D = (Root.Position - Coin.Position).Magnitude
-			if D < Dist then
-				Closest = Coin
-				Dist = D
+		if Coin:IsA("BasePart") then
+			local Visual = Coin:FindFirstChild("CoinVisual")
+			local valid = false
+			if Visual and not Visual:GetAttribute("Collected") then
+				valid = true
+			elseif Coin.Name == "Coin_Server" and not Coin:GetAttribute("Collected") then
+				valid = true
+			end
+			if valid then
+				local D = (Root.Position - Coin.Position).Magnitude
+				if D < Dist then
+					Closest, Dist = Coin, D
+				end
 			end
 		end
 	end
 	return Closest
 end
-
-local function SetNoclip(on)
-	if on then
+ 
+--------------------------------------------------------------------
+-- NOCLIP (shared ng farm at manual noclip)
+--------------------------------------------------------------------
+local NoclipSources = {}
+local ClipConn = nil
+local ClipWas = {}
+ 
+local function RefreshNoclip()
+	local any = false
+	for _, v in pairs(NoclipSources) do
+		if v then any = true break end
+	end
+ 
+	if any then
 		if ClipConn then return end
 		ClipConn = RunService.Stepped:Connect(function()
 			local Char = Player.Character
 			if not Char then return end
 			for _, part in ipairs(Char:GetDescendants()) do
 				if part:IsA("BasePart") and part.CanCollide then
-					if ClipWas[part] == nil then
-						ClipWas[part] = true
-					end
+					ClipWas[part] = true
 					part.CanCollide = false
 				end
 			end
@@ -174,196 +632,198 @@ local function SetNoclip(on)
 		end
 		for part in pairs(ClipWas) do
 			pcall(function()
-				if part.Parent then
-					part.CanCollide = true
-				end
+				if part.Parent then part.CanCollide = true end
 			end)
 		end
 		ClipWas = {}
 	end
 end
-
-local function SetUnder(on)
-	local Char = Player.Character
-	local Root, Hum = GetParts()
-	local Upper = Char and (Char:FindFirstChild("UpperTorso") or Char:FindFirstChild("Torso") or Root)
-	if not Root or not Hum or not Upper then return end
-
-	local gyro = Upper:FindFirstChild("XeraFarmGyro")
-	local vel = Upper:FindFirstChild("XeraFarmVelocity")
-
-	if on then
-		if gyro or vel then return end
-		local cf = Root.CFrame
-		local underCF = CFrame.new(cf.X, cf.Y, cf.Z) * CFrame.Angles(math.pi / 2, 0, math.pi / 2)
-
-		SetNoclip(true)
-
-		gyro = Instance.new("BodyGyro")
-		gyro.Name = "XeraFarmGyro"
-		gyro.Parent = Upper
-		gyro.P = 90000
-		gyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-		gyro.CFrame = underCF
-
-		vel = Instance.new("BodyVelocity")
-		vel.Name = "XeraFarmVelocity"
-		vel.Parent = Upper
-		vel.Velocity = Vector3.zero
-		vel.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-
-		Root.CFrame = underCF
-		Hum.PlatformStand = true
-	else
-		if gyro then gyro:Destroy() end
-		if vel then vel:Destroy() end
-		Hum.PlatformStand = false
-		SetNoclip(false)
-	end
+ 
+local function SetNoclip(source, on)
+	NoclipSources[source] = on
+	RefreshNoclip()
 end
-
+ 
+--------------------------------------------------------------------
+-- FARM LOGIC
+--------------------------------------------------------------------
+local FarmToggle = nil
+local StatLabels = {}
+local StartFarming, StopFarming
+local ActiveTween = nil
+ 
+local function GetElapsed()
+	if State.Running then
+		return State.ElapsedBeforePause + (os.time() - State.StartTime)
+	end
+	return State.ElapsedBeforePause
+end
+ 
+local function UpdateStats()
+	if not StatLabels.Coins then return end
+	local e = GetElapsed()
+	StatLabels.Coins.Text = tostring(State.Coins)
+	StatLabels.Timer.Text = string.format("%02d:%02d", math.floor(e / 60), e % 60)
+	StatLabels.Cph.Text = e > 0 and tostring(math.floor((State.Coins / e) * 3600)) or "0"
+end
+ 
 local function CancelTween()
 	if ActiveTween then
 		pcall(function() ActiveTween:Cancel() end)
 		ActiveTween = nil
 	end
 end
-
-local function MoveToUnderground(Root, Hum, Target)
-	if not Root or not Hum or not Target then return end
-
+ 
+local function SetUnder(on)
+	local Char = Player.Character
+	local Root, Hum = GetParts()
+	local Upper = Char and (Char:FindFirstChild("UpperTorso") or Char:FindFirstChild("Torso") or Root)
+	if not Root or not Hum or not Upper then return end
+ 
+	local gyro = Upper:FindFirstChild("CrimsonGyro")
+	local vel = Upper:FindFirstChild("CrimsonVelocity")
+ 
+	if on then
+		if gyro or vel then return end
+		local underCF = CFrame.new(Root.CFrame.Position) * CFrame.Angles(math.pi / 2, 0, math.pi / 2)
+ 
+		SetNoclip("farm", true)
+ 
+		gyro = Instance.new("BodyGyro")
+		gyro.Name = "CrimsonGyro"
+		gyro.P = 90000
+		gyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+		gyro.CFrame = underCF
+		gyro.Parent = Upper
+ 
+		vel = Instance.new("BodyVelocity")
+		vel.Name = "CrimsonVelocity"
+		vel.Velocity = Vector3.zero
+		vel.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+		vel.Parent = Upper
+ 
+		Root.CFrame = underCF
+		Hum.PlatformStand = true
+	else
+		local wasUnder = (gyro ~= nil) or (vel ~= nil)
+		if gyro then gyro:Destroy() end
+		if vel then vel:Destroy() end
+		Hum.PlatformStand = false
+		SetNoclip("farm", false)
+ 
+		if wasUnder then
+			Root.AssemblyLinearVelocity = Vector3.zero
+			Root.CFrame = CFrame.new(Root.Position + Vector3.new(0, Config.Depth + 4, 0))
+		end
+	end
+end
+ 
+local function MoveToUnderground(Root, Target)
 	CancelTween()
 	SetUnder(true)
-
+ 
 	local dist = (Root.Position - Target.Position).Magnitude
-	local t = dist / FarmSpeed
+	local t = dist / Config.Speed
 	if t > 15 then t = 3 end
 	if t < 0.05 then t = 0.05 end
-
-	Root.Velocity = Vector3.zero
-	local goal = CFrame.new(Target.Position.X, Target.Position.Y - FarmDepth, Target.Position.Z)
+ 
+	Root.AssemblyLinearVelocity = Vector3.zero
+	local goal = CFrame.new(Target.Position.X, Target.Position.Y - Config.Depth, Target.Position.Z)
 		* CFrame.Angles(math.pi / 2, 0, math.pi / 2)
-
+ 
 	ActiveTween = TweenService:Create(Root, TweenInfo.new(t, Enum.EasingStyle.Linear), { CFrame = goal })
 	ActiveTween:Play()
 	ActiveTween.Completed:Wait()
-	Root.Velocity = Vector3.zero
+	Root.AssemblyLinearVelocity = Vector3.zero
 end
-
+ 
 local function SuckCoin(Root, Coin)
-	if not Root or not Coin then return end
-	local mag = (Root.Position - Coin.Position).Magnitude
-	if mag <= 8 then
+	if (Root.Position - Coin.Position).Magnitude <= Config.CollectRadius then
 		pcall(function()
 			Coin.CFrame = CFrame.new(
-				Root.Position
-					+ Vector3.new(
-						math.random(-80, 80) / 100,
-						math.random(-50, 300) / 100,
-						math.random(-80, 80) / 100
-					)
+				Root.Position + Vector3.new(
+					math.random(-80, 80) / 100,
+					math.random(-50, 300) / 100,
+					math.random(-80, 80) / 100
+				)
 			)
 		end)
 	end
 end
-
-local function IsCollected(Coin)
-	if not Coin or not Coin.Parent then return true end
-	local Visual = Coin:FindFirstChild("CoinVisual")
-	if Visual then
-		return Visual:GetAttribute("Collected") == true or not Visual.Parent
+ 
+local function FarmLoop(id)
+	while State.Running and State.RunId == id do
+		local Root, Hum = GetParts()
+		if not Root or not Hum or not Player:GetAttribute("Alive") then
+			CancelTween()
+			SetUnder(false)
+			task.wait(0.5)
+			continue
+		end
+ 
+		local Target = GetNearest(Root)
+		if not Target then
+			CancelTween()
+			SetUnder(false)
+			task.wait(0.5)
+			continue
+		end
+ 
+		MoveToUnderground(Root, Target)
+		if not (State.Running and State.RunId == id) then break end
+ 
+		local started = os.clock()
+		while State.Running and State.RunId == id and Target.Parent and not IsCollected(Target) do
+			if not Player:GetAttribute("Alive") then break end
+			Root = GetParts()
+			if not Root then break end
+ 
+			local Next = GetNearest(Root)
+			if Next and Next ~= Target then break end
+ 
+			SuckCoin(Root, Target)
+			if os.clock() - started > Config.CoinTimeout then break end
+			task.wait()
+		end
+ 
+		if State.RunId == id and IsCollected(Target) then
+			State.Coins += 1
+			UpdateStats()
+		end
 	end
-	return Coin:GetAttribute("Collected") == true
 end
-
-local function StartFarming()
-	if FarmingThread then return end
-	CoinsCollected = 0
-	StartTime = os.time()
-	MainGui["3"].Text = "0"
-	MainGui["4"].Text = "0"
-	MainGui["5"].Text = "00:00"
-
-	TimerThread = task.spawn(function()
-		while IsFarming do
-			local Elapsed = os.time() - StartTime
-			local Minutes = string.format("%02d", math.floor(Elapsed / 60))
-			local Seconds = string.format("%02d", Elapsed % 60)
-			if MainGui["5"] and MainGui["5"].Parent then
-				MainGui["5"].Text = Minutes .. ":" .. Seconds
-			end
+ 
+StopFarming = function()
+	if not State.Running then return end
+	State.ElapsedBeforePause = GetElapsed()
+	State.Running = false
+	State.RunId += 1
+	CancelTween()
+	SetUnder(false)
+	if FarmToggle then FarmToggle.Set(false, true) end
+	UpdateStats()
+end
+ 
+StartFarming = function()
+	if State.Running then return end
+	State.Running = true
+	State.RunId += 1
+	State.StartTime = os.time()
+	local id = State.RunId
+	if FarmToggle then FarmToggle.Set(true, true) end
+ 
+	task.spawn(function()
+		while State.Running and State.RunId == id do
+			UpdateStats()
 			task.wait(1)
 		end
 	end)
-
-	FarmingThread = task.spawn(function()
-		while IsFarming do
-			local Success, Err = pcall(function()
-				while IsFarming do
-					local Root, Hum = GetParts()
-					if not Root or not Hum or not Player:GetAttribute("Alive") then
-						CancelTween()
-						SetUnder(false)
-						task.wait(0.5)
-						continue
-					end
-
-					local Target = GetNearest(Root)
-					if Target then
-						MoveToUnderground(Root, Hum, Target)
-
-						local CollectedByUs = false
-						local stuck = os.clock()
-						while IsFarming and Target and Target.Parent and not IsCollected(Target) do
-							if not Player:GetAttribute("Alive") then break end
-							Root = GetParts()
-							if not Root then break end
-
-							local Next = GetNearest(Root)
-							if Next and Next ~= Target then
-								break
-							end
-
-							SuckCoin(Root, Target)
-
-							if os.clock() - stuck > 4 then
-								break
-							end
-							task.wait()
-						end
-
-						if IsCollected(Target) then
-							CollectedByUs = true
-						end
-
-						if CollectedByUs then
-							CoinsCollected = CoinsCollected + 1
-							if MainGui["3"] and MainGui["3"].Parent then
-								MainGui["3"].Text = tostring(CoinsCollected)
-							end
-						end
-
-						local Elapsed = os.time() - StartTime
-						if Elapsed > 0 then
-							local Cph = math.floor((CoinsCollected / Elapsed) * 3600)
-							if MainGui["4"] and MainGui["4"].Parent then
-								MainGui["4"].Text = tostring(Cph)
-							end
-						else
-							if MainGui["4"] and MainGui["4"].Parent then
-								MainGui["4"].Text = "0"
-							end
-						end
-					else
-						CancelTween()
-						SetUnder(false)
-						task.wait(0.5)
-					end
-				end
-			end)
-			if not IsFarming then break end
-			if Err then
-				warn("Farming error: " .. tostring(Err))
+ 
+	task.spawn(function()
+		while State.Running and State.RunId == id do
+			local ok, err = pcall(FarmLoop, id)
+			if not ok then
+				warn("[CrimsonHub] Farming error: " .. tostring(err))
 				CancelTween()
 				SetUnder(false)
 				task.wait(1)
@@ -371,34 +831,300 @@ local function StartFarming()
 		end
 	end)
 end
-
-local function StopFarming()
-	IsFarming = false
-	CancelTween()
-	SetUnder(false)
-	FarmingThread = nil
-	TimerThread = nil
+ 
+local function ResetStats()
+	State.Coins = 0
+	State.ElapsedBeforePause = 0
+	State.StartTime = os.time()
+	UpdateStats()
 end
-
-local function ToggleFarming()
-	IsFarming = not IsFarming
-	if IsFarming then
-		StartFarming()
-	else
-		StopFarming()
+ 
+--------------------------------------------------------------------
+-- PLAYER FEATURES
+--------------------------------------------------------------------
+local Mods = { WalkSpeed = false, WalkValue = 24, Jump = false, JumpValue = 70, InfJump = false }
+ 
+Connect(RunService.Heartbeat, function()
+	local _, Hum = GetParts()
+	if not Hum then return end
+	if Mods.WalkSpeed then
+		Hum.WalkSpeed = Mods.WalkValue
+	end
+	if Mods.Jump then
+		Hum.UseJumpPower = true
+		Hum.JumpPower = Mods.JumpValue
+	end
+end)
+ 
+Connect(UserInputService.JumpRequest, function()
+	if Mods.InfJump then
+		local _, Hum = GetParts()
+		if Hum then
+			Hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end
+end)
+ 
+--------------------------------------------------------------------
+-- MISC FEATURES
+--------------------------------------------------------------------
+local AntiAfkConn = nil
+local function SetAntiAfk(on)
+	if on then
+		if AntiAfkConn then return end
+		AntiAfkConn = Player.Idled:Connect(function()
+			pcall(function()
+				local vu = game:GetService("VirtualUser")
+				vu:CaptureController()
+				vu:ClickButton2(Vector2.new())
+			end)
+		end)
+	elseif AntiAfkConn then
+		AntiAfkConn:Disconnect()
+		AntiAfkConn = nil
 	end
 end
-
-ToggleFarming()
-
-_G.XeraHUDFarm = {
-	Toggle = ToggleFarming,
+ 
+local LightBackup = nil
+local function SetFullbright(on)
+	if on then
+		if not LightBackup then
+			LightBackup = {
+				Brightness = Lighting.Brightness,
+				ClockTime = Lighting.ClockTime,
+				GlobalShadows = Lighting.GlobalShadows,
+				Ambient = Lighting.Ambient,
+				FogEnd = Lighting.FogEnd,
+			}
+		end
+		Lighting.Brightness = 2
+		Lighting.ClockTime = 14
+		Lighting.GlobalShadows = false
+		Lighting.Ambient = Color3.fromRGB(180, 180, 180)
+		Lighting.FogEnd = 1e6
+	elseif LightBackup then
+		for k, v in pairs(LightBackup) do
+			Lighting[k] = v
+		end
+		LightBackup = nil
+	end
+end
+ 
+local function FpsBoost()
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+	Lighting.GlobalShadows = false
+	local n = 0
+	for _, v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+			v.Enabled = false
+			n += 1
+		end
+	end
+	Notify("FPS Boost applied (" .. n .. " effects off)")
+end
+ 
+--------------------------------------------------------------------
+-- BUILD PAGES
+--------------------------------------------------------------------
+-- HOME
+local Home = CreatePage("Home")
+CreateHeader(Home, "Welcome")
+CreateText(Home, "Hello, " .. Player.DisplayName .. "! Welcome to Crimson Hub.", 40)
+CreateHeader(Home, "Info")
+CreateText(Home, "Version 1.0", 18)
+CreateText(Home, "RightShift = itago / ipakita ang hub. Pwede ka ring mag-minimize gamit ang [-] button.", 58)
+CreateText(Home, "Piliin ang tab sa kaliwa para sa mga feature.", 40)
+ 
+-- FARM
+local Farm = CreatePage("Farm")
+CreateHeader(Farm, "Coin Farm")
+FarmToggle = CreateToggle(Farm, "Auto Farm Coins", false, function(v)
+	if v then StartFarming() else StopFarming() end
+end)
+CreateSlider(Farm, "Farm Speed", Config.MinSpeed, Config.MaxSpeed, Config.Speed, 1, function(v)
+	Config.Speed = v
+end)
+CreateSlider(Farm, "Farm Depth", 2, 10, Config.Depth, 0.5, function(v)
+	Config.Depth = v
+end)
+CreateHeader(Farm, "Stats")
+StatLabels.Coins = CreateStat(Farm, "Coins")
+StatLabels.Cph = CreateStat(Farm, "Coins / Hour")
+StatLabels.Timer = CreateStat(Farm, "Timer")
+StatLabels.Timer.Text = "00:00"
+CreateButton(Farm, "Reset Stats", function()
+	ResetStats()
+	Notify("Stats reset")
+end)
+ 
+-- PLAYER
+local PlayerPage = CreatePage("Player")
+CreateHeader(PlayerPage, "Movement")
+CreateToggle(PlayerPage, "WalkSpeed", false, function(v)
+	Mods.WalkSpeed = v
+	if not v then
+		local _, Hum = GetParts()
+		if Hum then Hum.WalkSpeed = 16 end
+	end
+end)
+CreateSlider(PlayerPage, "WalkSpeed Value", 16, 100, Mods.WalkValue, 1, function(v)
+	Mods.WalkValue = v
+end)
+CreateToggle(PlayerPage, "JumpPower", false, function(v)
+	Mods.Jump = v
+	if not v then
+		local _, Hum = GetParts()
+		if Hum then Hum.JumpPower = 50 end
+	end
+end)
+CreateSlider(PlayerPage, "JumpPower Value", 50, 200, Mods.JumpValue, 1, function(v)
+	Mods.JumpValue = v
+end)
+CreateToggle(PlayerPage, "Infinite Jump", false, function(v)
+	Mods.InfJump = v
+end)
+CreateToggle(PlayerPage, "Noclip", false, function(v)
+	SetNoclip("manual", v)
+end)
+ 
+-- MISC
+local Misc = CreatePage("Misc")
+CreateHeader(Misc, "Utility")
+CreateToggle(Misc, "Anti-AFK", false, SetAntiAfk)
+CreateToggle(Misc, "Fullbright", false, SetFullbright)
+CreateButton(Misc, "FPS Boost", FpsBoost)
+CreateButton(Misc, "Rejoin Server", function()
+	Notify("Rejoining...")
+	TeleportService:Teleport(game.PlaceId, Player)
+end)
+CreateHeader(Misc, "Hub")
+local DestroyBtn = CreateButton(Misc, "Unload Crimson Hub", function() end) -- naka-bind sa baba
+ 
+CreateTab("Home")
+CreateTab("Farm")
+CreateTab("Player")
+CreateTab("Misc")
+SelectTab("Home")
+ 
+--------------------------------------------------------------------
+-- DESTROY
+--------------------------------------------------------------------
+local function DestroyAll()
+	if Destroyed then return end
+	Destroyed = true
+	StopFarming()
+	Mods.WalkSpeed, Mods.Jump, Mods.InfJump = false, false, false
+	local _, Hum = GetParts()
+	if Hum then
+		Hum.WalkSpeed = 16
+		Hum.JumpPower = 50
+	end
+	NoclipSources = {}
+	RefreshNoclip()
+	SetAntiAfk(false)
+	SetFullbright(false)
+	for _, c in ipairs(Connections) do
+		pcall(function() c:Disconnect() end)
+	end
+	Connections = {}
+	if Gui then Gui:Destroy() end
+	_G.CrimsonHub = nil
+end
+ 
+DestroyBtn.MouseButton1Click:Connect(DestroyAll)
+CloseBtn.MouseButton1Click:Connect(DestroyAll)
+ 
+Connect(Player.CharacterAdded, function()
+	CancelTween()
+	NoclipSources.farm = false
+	RefreshNoclip()
+end)
+ 
+--------------------------------------------------------------------
+-- WELCOME SPLASH
+--------------------------------------------------------------------
+local Splash = Instance.new("Frame")
+Splash.AnchorPoint = Vector2.new(0.5, 0.5)
+Splash.Position = UDim2.new(0.5, 0, 0.5, 0)
+Splash.Size = UDim2.new(0, 380, 0, 170)
+Splash.BackgroundColor3 = Theme.Bg
+Splash.BorderSizePixel = 0
+Splash.Parent = Gui
+Corner(Splash, 14)
+local SplashStroke = Instance.new("UIStroke", Splash)
+SplashStroke.Color = Theme.Accent
+SplashStroke.Thickness = 2
+ 
+local SplashTitle = Instance.new("TextLabel")
+SplashTitle.BackgroundTransparency = 1
+SplashTitle.Size = UDim2.new(1, -20, 0, 40)
+SplashTitle.Position = UDim2.new(0, 10, 0, 28)
+SplashTitle.Font = Enum.Font.GothamBold
+SplashTitle.TextSize = 26
+SplashTitle.TextColor3 = Theme.Text
+SplashTitle.Text = "Welcome to Crimson Hub"
+SplashTitle.Parent = Splash
+ 
+local SplashSub = Instance.new("TextLabel")
+SplashSub.BackgroundTransparency = 1
+SplashSub.Size = UDim2.new(1, -20, 0, 24)
+SplashSub.Position = UDim2.new(0, 10, 0, 72)
+SplashSub.Font = Enum.Font.Gotham
+SplashSub.TextSize = 16
+SplashSub.TextColor3 = Theme.SubText
+SplashSub.Text = "Hello, " .. Player.DisplayName
+SplashSub.Parent = Splash
+ 
+local BarBg = Instance.new("Frame")
+BarBg.Size = UDim2.new(1, -60, 0, 8)
+BarBg.Position = UDim2.new(0, 30, 1, -42)
+BarBg.BackgroundColor3 = Theme.Off
+BarBg.BorderSizePixel = 0
+BarBg.Parent = Splash
+Corner(BarBg, 4)
+ 
+local BarFill = Instance.new("Frame")
+BarFill.Size = UDim2.new(0, 0, 1, 0)
+BarFill.BackgroundColor3 = Theme.Accent
+BarFill.BorderSizePixel = 0
+BarFill.Parent = BarBg
+Corner(BarFill, 4)
+ 
+task.spawn(function()
+	TweenService:Create(BarFill, TweenInfo.new(1.8, Enum.EasingStyle.Quad), { Size = UDim2.new(1, 0, 1, 0) }):Play()
+	task.wait(2.1)
+	if Destroyed then return end
+ 
+	local info = TweenInfo.new(0.4)
+	TweenService:Create(Splash, info, { BackgroundTransparency = 1 }):Play()
+	TweenService:Create(SplashStroke, info, { Transparency = 1 }):Play()
+	TweenService:Create(SplashTitle, info, { TextTransparency = 1 }):Play()
+	TweenService:Create(SplashSub, info, { TextTransparency = 1 }):Play()
+	TweenService:Create(BarBg, info, { BackgroundTransparency = 1 }):Play()
+	TweenService:Create(BarFill, info, { BackgroundTransparency = 1 }):Play()
+	task.wait(0.45)
+	if Destroyed then return end
+ 
+	Splash:Destroy()
+	HubReady = true
+	SetHubVisible(true)
+	Notify("Crimson Hub loaded")
+end)
+ 
+--------------------------------------------------------------------
+-- API
+--------------------------------------------------------------------
+_G.CrimsonHub = {
+	Start = StartFarming,
 	Stop = StopFarming,
-	Start = function()
-		if not IsFarming then ToggleFarming() end
+	Toggle = function()
+		if State.Running then StopFarming() else StartFarming() end
 	end,
-	SetSpeed = function(n) FarmSpeed = math.clamp(tonumber(n) or 25, 5, 80) end,
-	SetDepth = function(n) FarmDepth = tonumber(n) or 3.5 end,
+	Reset = ResetStats,
+	SetSpeed = function(n) Config.Speed = math.clamp(tonumber(n) or 28, Config.MinSpeed, Config.MaxSpeed) end,
+	SetDepth = function(n) Config.Depth = tonumber(n) or 3.5 end,
+	Destroy = DestroyAll,
 }
-
-return MainGui["1"]
+ 
+return Gui
+ 
